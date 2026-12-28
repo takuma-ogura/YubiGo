@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+
+# Resolve PATH symlinks and use the executable from this exact release or Dev bundle.
+launcher="$(/bin/realpath "$0")"
+contents="${launcher%/Resources/bin/*}"
+executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$contents/Info.plist")"
+
+case "${1:-}" in
+    --enable-agent|--cli) ;;
+    ""|-h|--help) set -- --cli help ;;
+    *) set -- --cli "$@" ;;
+esac
+exec "$contents/MacOS/$executable" "$@"

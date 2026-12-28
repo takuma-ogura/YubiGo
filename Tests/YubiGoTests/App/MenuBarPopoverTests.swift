@@ -1,0 +1,126 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import YubiGoCore
+
+@MainActor struct MenuBarPopoverTests {
+    @Test func openPanelKeepsPopoverOpenAndRestoresDismissalOnCancelAndAccept() {
+        _ = NSApplication.shared
+        let popover = NSPopover()
+        popover.behavior = .transient
+        for response in [NSApplication.ModalResponse.cancel, .OK] {
+            let result = MenuBarController.withOpenPanel(in: popover) {
+                #expect(popover.behavior == .applicationDefined)
+                return response
+            }
+            #expect(result == response)
+            #expect(popover.behavior == .transient)
+        }
+    }
+
+    @Test func horizontalSwipeAdvancesOncePerContactAndNeverWraps() {
+        var swipe = TabSwipe()
+        #expect(swipe.update(.began, x: -12, y: 2) == nil)
+        #expect(swipe.update(.changed, x: -24, y: 1) == .next)
+        #expect(swipe.update(.changed, x: -120, y: 0) == nil)
+        #expect(swipe.update(.ended, x: -90, y: 0) == nil)
+        #expect(swipe.update(.began, x: 40, y: 0) == .previous)
+        #expect(PopoverTab.gestures.neighbor(.previous) == nil)
+        #expect(PopoverTab.gestures.neighbor(.next) == .speed)
+        #expect(PopoverTab.speed.neighbor(.next) == .settings)
+        #expect(PopoverTab.settings.neighbor(.previous) == .speed)
+        #expect(PopoverTab.settings.neighbor(.next) == nil)
+    }
+
+    @Test func verticalScrollNoiseAndMomentumDoNotSwitchTabs() {
+        var swipe = TabSwipe()
+        #expect(swipe.update(.began, x: 3, y: 12) == nil)
+        #expect(swipe.update(.changed, x: 80, y: 1) == nil)
+        #expect(swipe.update(.began, x: 24, y: 0) == nil)
+        #expect(swipe.update(.cancelled, x: 0, y: 0) == nil)
+        #expect(swipe.update(.changed, x: 24, y: 0) == nil)
+        #expect(swipe.update([], x: 120, y: 0) == nil)
+        #expect(swipe.update(.began, x: 70, y: 0, momentum: .began) == nil)
+        #expect(swipe.update(.began, x: 40, y: 35) == nil)
+    }
+
+    @Test func gesturesOpenFirstWithOrangeUnderlineAndTransparentContent() throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let view = PopoverView(state: AppState(defaults: defaults), onSync: {})
+        let image = try #require(ImageRenderer(content: view).cgImage)
+        #expect(image.width == 520 && image.height == 260)
+        let pixels = NSBitmapImageRep(cgImage: image)
+        let line = try #require(pixels.colorAt(x: 76, y: 40))
+        let rgb = [line.redComponent, line.greenComponent, line.blueComponent]
+        #expect(rgb.map { Int(($0 * 255).rounded()) } == [0xF0, 0x5D, 0x32])
+        #expect(pixels.colorAt(x: 12, y: 60)?.alphaComponent == 0)
+        // The Add Rule button distinguishes the gestures page from the speed page.
+        let addRule = try #require(pixels.colorAt(x: 420, y: 68))
+        #expect(addRule.alphaComponent == 1 && addRule.redComponent > addRule.greenComponent)
+        #expect(pixels.colorAt(x: 414, y: 57)?.alphaComponent == 0)
+        #expect(pixels.colorAt(x: 328, y: 57)?.alphaComponent == 0)
+    }
+
+    @Test func anchorIsIndependentAndDoesNotInterceptMenuBarClicks() {
+        _ = NSApplication.shared
+        let button = NSRect(x: 850, y: 850, width: 38, height: 30)
+        let panel = MenuBarController.makePopoverAnchor(
+            buttonFrame: button, screenFrame: NSRect(x: 0, y: 0, width: 1440, height: 880)
+        )
+
+        #expect(panel.frame.midX == button.midX)
+        #expect(panel.frame.maxY == button.minY)
+        #expect(panel.parent == nil)
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(panel.ignoresMouseEvents)
+        #expect(!panel.isOpaque && !panel.hasShadow && panel.backgroundColor == .clear)
+        #expect(!panel.hidesOnDeactivate)
+        #expect(panel.collectionBehavior.contains([.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary]))
+    }
+
+    @Test func anchorStaysInsideTheClickedDisplayAtScreenEdges() {
+        _ = NSApplication.shared
+        let screen = NSRect(x: -1440, y: -100, width: 1440, height: 880)
+        let panel = MenuBarController.makePopoverAnchor(
+            buttonFrame: NSRect(x: -10, y: 790, width: 24, height: 22), screenFrame: screen
+        )
+
+        #expect(screen.contains(panel.frame))
+        #expect(panel.frame.maxX == screen.maxX)
+        #expect(panel.frame.maxY == screen.maxY)
+    }
+
+    @Test func joinsFullScreenSpacesWithoutActivationBelowPopupMenus() {
+        let window = makeWindow()
+        window.collectionBehavior = [.primary, .fullScreenPrimary, .moveToActiveSpace, .ignoresCycle]
+
+        MenuBarController.configurePopoverWindow(window)
+
+        #expect(window.collectionBehavior.contains([.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary]))
+        #expect(window.collectionBehavior.isDisjoint(with: [.moveToActiveSpace, .primary, .fullScreenPrimary]))
+        #expect(window.collectionBehavior.contains(.ignoresCycle))
+        #expect(window.level == .statusBar)
+        #expect(window.level.rawValue < NSWindow.Level.popUpMenu.rawValue)
+    }
+
+    @Test func preservesAnExistingHigherWindowLevelAndReplacesIncompatibleFlags() {
+        let window = makeWindow()
+        window.collectionBehavior = [.auxiliary, .fullScreenNone, .transient]
+        window.level = .popUpMenu
+
+        MenuBarController.configurePopoverWindow(window)
+
+        #expect(window.collectionBehavior.isDisjoint(with: [.auxiliary, .fullScreenNone]))
+        #expect(window.collectionBehavior.contains(.transient))
+        #expect(window.level == .popUpMenu)
+    }
+
+    private func makeWindow() -> NSWindow {
+        _ = NSApplication.shared
+        return NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                       backing: .buffered, defer: true)
+    }
+}
