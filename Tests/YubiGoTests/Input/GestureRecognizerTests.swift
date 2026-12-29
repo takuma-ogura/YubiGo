@@ -1386,6 +1386,24 @@ import Testing
         #expect(gesture == nil)
     }
 
+    @Test func shortDragWithButtonAlreadyDownIsNotATipTap() {
+        for pressed in [true, false] {
+            var recognizer = GestureRecognizer(configuration: .init(
+                enabledTipTapGestures: [.tipTapRight], enabledGestures: [.tipTapRight]))
+            let anchor = TouchPoint(id: 1, x: 0.37, y: 0.24, pressure: 0.6)
+            func feed(_ time: Double, _ touches: [TouchPoint], button: Bool) -> GestureKind? {
+                var frame = TouchFrame(time: time, touches: touches)
+                frame.trackpadButtonPressed = button
+                return recognizer.update(frame)
+            }
+            _ = feed(0, [anchor], button: false)
+            _ = feed(0.04, [anchor], button: pressed)
+            _ = feed(0.10, [anchor, .init(id: 2, x: 0.57, y: 0.52)], button: pressed)
+            _ = feed(0.14, [anchor, .init(id: 2, x: 0.61, y: 0.52)], button: pressed)
+            #expect(feed(0.20, [anchor], button: false) == (pressed ? nil : .tipTapRight))
+        }
+    }
+
     @Test func rejectsTipTapWhenTappedFingerDragsBeforeRelease() {
         var recognizer = GestureRecognizer(
             configuration: .init(

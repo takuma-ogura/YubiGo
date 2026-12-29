@@ -1048,6 +1048,8 @@ public struct GestureRecognizer: Sendable {
     }
 
     private func oneFingerTipTap(anchor: TouchPoint, tapped: TouchPoint) -> GestureKind? {
+        // 追加の指が触れる前から押し込んでいた場合は、短いドラッグでもタップにしない。
+        guard lastSingleFingerAnchor?.trackpadButtonPressed != true else { return nil }
         let dx = tapped.x - anchor.x
         guard abs(dx) >= Self.tipTapOneFingerSideGap else { return nil }
         return dx > 0 ? .tipTapRight : .tipTapLeft

@@ -24,6 +24,9 @@ public struct TrackpadPointerDriver: Sendable {
     /// 1フレームでこれを超える指の移動は、指の入れ替わりなどによる飛びとみなして無視する
     static let maxFingerStep: Double = 15
 
+    /// 複数指では押し込みの微振動で追跡を切り替えない。単位は mm。
+    private static let dragIntentDistance = 0.2
+    private var dragOrigins = [Int: CGPoint]()
     private var trackedID: Int?
     private var lastPositions = [Int: CGPoint]()
     private var target: CGPoint?
@@ -38,28 +41,46 @@ public struct TrackpadPointerDriver: Sendable {
     ///   - cursor: 現在のカーソル位置（ポインタ移動の開始時の基準）
     public mutating func warpPoint(touches: [TrackpadTouch], pointerActive: Bool, buttonPressed: Bool,
                                    factor: Double, cursor: CGPoint, displays: [CGRect]) -> CGPoint? {
-        defer {
-            lastPositions = Dictionary(touches.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) },
-                                       uniquingKeysWith: { first, _ in first })
-        }
-        guard pointerActive, touches.count == 1 || (buttonPressed && !touches.isEmpty) else {
+        let positions = Dictionary(touches.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) },
+                                   uniquingKeysWith: { first, _ in first })
+        defer { lastPositions = positions }
+        // 指が入れ替わったフレームでは古い座標に引き戻さない。
+        guard pointerActive, touches.count == 1 || (buttonPressed && !touches.isEmpty),
+              positions.keys == lastPositions.keys, positions.count == touches.count else {
+            dragOrigins = positions
             trackedID = nil
             target = nil
             lastWarp = nil
             return nil
         }
 
-        let moves = touches.compactMap { touch -> (id: Int, dx: Double, dy: Double)? in
-            guard let last = lastPositions[touch.id] else { return nil }
-            return (touch.id, touch.x - last.x, touch.y - last.y)
+        // 複数指では基準点から最も離れた指を選ぶ。判別できるまでは macOS に任せる。
+        var longest = Self.dragIntentDistance
+        var move: (id: Int, dx: Double, dy: Double)?
+        for touch in touches {
+            guard let last = lastPositions[touch.id] else { continue }
+            let dx = touch.x - last.x, dy = touch.y - last.y
+            guard abs(dx) <= Self.maxFingerStep, abs(dy) <= Self.maxFingerStep else {
+                dragOrigins[touch.id] = positions[touch.id]
+                continue
+            }
+            if touches.count == 1 || (move == nil && touch.id == trackedID) {
+                move = (touch.id, dx, dy)
+            }
+            guard touches.count > 1, let origin = dragOrigins[touch.id] else { continue }
+            let distance = hypot(touch.x - origin.x, touch.y - origin.y)
+            if distance > longest {
+                longest = distance
+                move = (touch.id, dx, dy)
+            }
         }
-        // 追跡中の指を優先し、いなければ一番動いた指を選ぶ（ドラッグ中に置いたままの親指を除くため）
-        guard let move = moves.first(where: { $0.id == trackedID })
-                ?? moves.max(by: { hypot($0.dx, $0.dy) < hypot($1.dx, $1.dy) }) else { return nil }
-        trackedID = move.id
-        guard abs(move.dx) <= Self.maxFingerStep, abs(move.dy) <= Self.maxFingerStep,
-              move.dx != 0 || move.dy != 0 else { return nil }
-
+        if longest > Self.dragIntentDistance { dragOrigins = positions }
+        guard let move, move.dx != 0 || move.dy != 0 else { return nil }
+        if move.id != trackedID {
+            trackedID = move.id
+            target = nil
+            lastWarp = nil
+        }
         let base = target ?? cursor
         let scale = Self.pixelsPerMillimeter * factor
         let next = Self.clamp(from: base,
