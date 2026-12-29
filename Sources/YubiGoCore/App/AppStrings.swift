@@ -25,6 +25,22 @@ public struct AppStrings: Sendable {
     public var cursorSpeed: String { isJapanese ? "カーソル速度" : "CURSOR SPEED" }
     public var scrollSpeed: String { isJapanese ? "スクロール速度" : "SCROLL SPEED" }
     public var language: String { isJapanese ? "言語" : "LANGUAGE" }
+    var displayMode: String { isJapanese ? "表示モード" : "Display Mode" }
+
+    func displayOption(showInDock: Bool) -> String {
+        if showInDock { return isJapanese ? "通常アプリ" : "Standard" }
+        return isJapanese ? "ランチャー" : "Launcher"
+    }
+
+    func displayHint(showInDock: Bool) -> String {
+        if showInDock {
+            return isJapanese ? "メニューバーに加えて、\nDockと⌘Tabにも表示します。"
+                : "Also appears in the Dock and\nthe app switcher (⌘Tab)."
+        }
+        return isJapanese ? "メニューバーにのみ表示し、\nDockと⌘Tabから隠します。"
+            : "Only appears in the menu bar.\nHidden from Dock and ⌘Tab."
+    }
+
     public var bttSettings: String { isJapanese ? "BetterTouchToolから移行" : "Migrate from BetterTouchTool" }
     public var importFromBTT: String { isJapanese ? "読み込む" : "IMPORT" }
     public var importFromFile: String { isJapanese ? "ファイル" : "FILE" }

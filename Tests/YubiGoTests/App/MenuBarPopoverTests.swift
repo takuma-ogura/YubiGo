@@ -4,6 +4,36 @@ import Testing
 @testable import YubiGoCore
 
 @MainActor struct MenuBarPopoverTests {
+    @Test func displayCardsFitAboveMigrationAndReflectDockPreference() throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for visible in [true, false] {
+            defaults.set(visible, forKey: AppState.showInDockKey)
+            let view = PopoverView(state: AppState(defaults: defaults), onSync: {})
+            let page = view.settingsPage.frame(width: 520).fixedSize(horizontal: false, vertical: true)
+            let image = try #require(ImageRenderer(content: page).cgImage)
+            #expect(image.height <= 218)
+            let pixels = NSBitmapImageRep(cgImage: image)
+            // The left column contains just the centered label in either mode.
+            for y in [94..<111, 142..<161] {
+                #expect(y.allSatisfy { row in
+                    (28..<208).allSatisfy { pixels.colorAt(x: $0, y: row)?.alphaComponent == 0 }
+                })
+            }
+            // The selected border moves between the two previews. Import remains below both.
+            func orange(_ x: Int, _ y: Int) throws -> Bool {
+                let color = try #require(pixels.colorAt(x: x, y: y))
+                return color.alphaComponent > 0.9 && color.redComponent > color.greenComponent
+                    && color.greenComponent > color.blueComponent
+            }
+            #expect(try orange(220, 127) == visible)
+            #expect(try orange(361, 127) != visible)
+            #expect(try orange(232, 198))
+        }
+    }
+
     @Test func openPanelKeepsPopoverOpenAndRestoresDismissalOnCancelAndAccept() {
         _ = NSApplication.shared
         let popover = NSPopover()

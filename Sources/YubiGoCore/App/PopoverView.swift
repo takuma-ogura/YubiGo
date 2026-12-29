@@ -279,7 +279,7 @@ struct PopoverView: View {
         }
     }
 
-    private var settingsPage: some View {
+    var settingsPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             settingsRow(strings.language) { languageToggle }
             Rectangle().fill(dividerColor).frame(height: 1)
@@ -291,16 +291,61 @@ struct PopoverView: View {
                     .controlSize(.mini)
             }
             Rectangle().fill(dividerColor).frame(height: 1)
+            settingsRow(strings.displayMode, height: 94) {
+                HStack(spacing: 10) {
+                    displayOption(showInDock: true)
+                    displayOption(showInDock: false)
+                }
+            }
+            Rectangle().fill(dividerColor).frame(height: 1)
             settingsRow(strings.bttSettings) {
                 HStack(spacing: 8) {
                     smallButton(strings.importFromBTT, primary: true) { reviewBTTImport() }
                     smallButton(strings.importFromFile) { importBTTPreset() }
                 }
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, Self.horizontalPadding)
-        .padding(.top, 18)
+        .padding(.top, 1)
+    }
+
+    private func displayOption(showInDock: Bool) -> some View {
+        let selected = state.showInDock == showInDock
+        let card = RoundedRectangle(cornerRadius: 12)
+        let title = strings.displayOption(showInDock: showInDock)
+        return Button {
+            guard !selected else { return }
+            withAnimation(fade) { state.showInDock = showInDock }
+        } label: {
+            VStack(spacing: 0) {
+                DisplayModePreview(showInDock: showInDock, selected: selected)
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(selected ? textPrimary : textSecondary)
+                    .frame(height: 21)
+            }
+            .padding(EdgeInsets(top: 5, leading: 5, bottom: 1, trailing: 5))
+            .background(selected ? iconOrange.opacity(0.06) : textPrimary.opacity(0.03), in: card)
+            .overlay(card.strokeBorder(selected ? iconOrange : dividerColor, lineWidth: selected ? 1.6 : 1))
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .black))
+                        .foregroundStyle(.white)
+                        .frame(width: 16, height: 16)
+                        .background(iconOrange, in: Circle())
+                        .overlay(Circle().stroke(surface, lineWidth: 1.2))
+                        .padding(3)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .contentShape(card)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint(strings.displayHint(showInDock: showInDock))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var languageToggle: some View {
@@ -344,13 +389,15 @@ struct PopoverView: View {
         )
     }
 
-    private func settingsRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+    private func settingsRow<Content: View>(
+        _ label: String, height: CGFloat = 38, @ViewBuilder content: () -> Content
+    ) -> some View {
         HStack(spacing: 12) {
             sectionLabel(label).frame(width: 180, alignment: .leading)
             content()
-            Spacer()
         }
-        .frame(height: 46)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: height)
     }
 
     private func sectionLabel(_ text: String) -> some View {

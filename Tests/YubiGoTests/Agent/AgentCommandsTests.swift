@@ -29,10 +29,14 @@ import Testing
         _ = try send(engine, "settings.set", ["cursorSpeed": 4, "scrollSpeedV": 100], ok: false)
         _ = try send(engine, "settings.set", ["cursorSpeed": true], ok: false)
         #expect(state.cursorSpeed == 1.8)
-        _ = try send(engine, "settings.set", ["cursorSpeed": 3, "language": "english"])
+        _ = try send(engine, "settings.set", ["cursorSpeed": 3, "language": "english", "showInDock": false])
         #expect(state.cursorSpeed == 3)
         #expect(currentCursorExtra == 2)
         #expect(state.language == .english)
+        #expect(!state.showInDock)
+        state.showInDock = true
+        let settings = try send(engine, "settings.get")["result"] as? Object
+        #expect(settings?["showInDock"] as? Bool == true)
         #expect(defaults.double(forKey: AppState.cursorSpeedKey) == 3)
     }
     private func withProfile(_ body: (AppState, UserDefaults) throws -> Void) throws {

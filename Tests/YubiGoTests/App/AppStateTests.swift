@@ -19,6 +19,19 @@ import Testing
         UserDefaults.standard.removeObject(forKey: AppState.languageKey)
     }
 
+    @Test func displayModeUsesExistingDockPreferenceAcrossLaunches() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(defaults: defaults)
+        #expect(state.showInDock)
+        for visible in [false, true] {
+            state.showInDock = visible
+            #expect(defaults.object(forKey: "showInDock") as? Bool == visible)
+            #expect(AppState(defaults: defaults).showInDock == visible)
+        }
+    }
+
     @Test func defaultValues() {
         let state = AppState()
         #expect(state.cursorSpeed == 1.80)

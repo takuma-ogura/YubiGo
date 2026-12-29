@@ -2,6 +2,21 @@ import Testing
 @testable import YubiGoCore
 
 @Suite struct AppStringsTests {
+    @Test func displayModeExplainsWhereToFindTheApp() {
+        let ja = AppStrings(language: .japanese)
+        let en = AppStrings(language: .english)
+        #expect(ja.displayMode == "表示モード")
+        #expect(en.displayMode == "Display Mode")
+        #expect(ja.displayOption(showInDock: true) == "通常アプリ")
+        #expect(ja.displayOption(showInDock: false) == "ランチャー")
+        #expect(en.displayOption(showInDock: true) == "Standard")
+        #expect(en.displayOption(showInDock: false) == "Launcher")
+        #expect(ja.displayHint(showInDock: true).contains("Dockと⌘Tabにも表示"))
+        #expect(ja.displayHint(showInDock: false).contains("メニューバーにのみ表示"))
+        #expect(en.displayHint(showInDock: true).contains("app switcher"))
+        #expect(en.displayHint(showInDock: false).contains("Hidden from Dock"))
+    }
+
     @Test func usesJapaneseForJapanesePreferredLanguage() {
         let strings = AppStrings(preferredLanguages: ["ja-JP"])
 
