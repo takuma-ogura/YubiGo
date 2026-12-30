@@ -114,6 +114,12 @@ struct MultitouchDeviceClassifier {
     private var pendingTipTap: TouchFrame?
     private var tipTapReleaseTime: TimeInterval?
     private var consumingTipTapClick = false
+    private static let clickWindow: TimeInterval = 0.048
+    private var heldPID: pid_t?
+    private var heldDown: CGEvent?
+    private var heldUp: CGEvent?
+    private var heldCandidate: (gesture: GestureKind, time: TimeInterval)?
+    private var clickTimeout: Task<Void, Never>?
     private var lastRuleExecutionTimes = [UUID: TimeInterval]()
     private var recentTouchFrames: [TouchFrame] = []
     private var sessionBundleID: String?
@@ -259,7 +265,7 @@ struct MultitouchDeviceClassifier {
                 || frame.time - pendingTipTap.time > GestureRecognizer.maximumTapDuration {
                 self.pendingTipTap = nil
             } else {
-                if pendingTipTap.touches.count >= 3 && frame.touches.count < 3 {
+                if tipTapReleaseTime == nil, frame.touches.count < pendingTipTap.touches.count {
                     tipTapReleaseTime = frame.time
                 }
                 self.pendingTipTap?.touches = frame.touches
@@ -296,6 +302,82 @@ struct MultitouchDeviceClassifier {
         return discardingSession ? nil : matchCurrentFrame(frame, frontmostBundleID: frontmostBundleID)
     }
 
+    func resetClickTracking() {
+        clearHeldClick()
+        pendingTipTap = nil
+        tipTapReleaseTime = nil
+        trackpadButtonPressed = false
+    }
+
+    private func clearHeldClick() {
+        clickTimeout?.cancel()
+        clickTimeout = nil
+        heldCandidate = nil
+        heldPID = nil
+        consumingTipTapClick = false
+        heldDown = nil
+        heldUp = nil
+    }
+
+    // 確定前に届いたクリックは短時間だけ保留。ドラッグ時は元の押下を移動より先に戻す。
+    func filterClick(_ event: CGEvent, replay: (CGEvent) -> Void) -> Bool {
+        let type = event.type
+        let subtype = event.getIntegerValueField(.mouseEventSubtype)
+        let hardware = event.getIntegerValueField(.eventSourceUnixProcessID) == 0
+        guard EventTapService.isTrackpadPointerEvent(subtype: subtype) || (hardware && subtype == 0)
+        else { return false }
+
+        if let down = heldDown {
+            if type == .leftMouseDragged, heldUp == nil {
+                if hypot(event.location.x - down.location.x, event.location.y - down.location.y) < 3 { return true }
+                releaseClick(replay)
+                return false
+            }
+            if type == .leftMouseUp {
+                heldUp = event.copy()
+                return true
+            }
+            if type == .leftMouseDown { releaseClick(replay) }
+        }
+
+        if consumeTipTapClick(type: type, subtype: subtype, time: event.seconds, hardware: hardware) {
+            return true
+        }
+        if type == .leftMouseDown, !discardingSession, !trackpadButtonPressed,
+           let candidate = recognizer.tipTapCandidate,
+           (0...GestureRecognizer.maximumTapDuration).contains(event.seconds - candidate.time),
+           let rule = currentGestureProfile.matchingRule(for: candidate.gesture,
+               frontmostBundleID: sessionBundleID, activeModifiers: ModifierKey.active, device: .trackpad),
+           case .keyboardShortcut = rule.action, let down = event.copy() {
+            heldPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            heldDown = down
+            heldCandidate = candidate
+            clickTimeout = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(Self.clickWindow))
+                guard !Task.isCancelled else { return }
+                self?.releaseClick {
+                    GestureActionExecutor.markSyntheticMouseEvent($0)
+                    $0.post(tap: .cghidEventTap)
+                }
+            }
+            return true
+        }
+        observeTrackpadClick(type: type, subtype: subtype, hardware: hardware)
+        return false
+    }
+
+    func releaseClick(_ replay: (CGEvent) -> Void) {
+        guard let down = heldDown else { return }
+        defer { clearHeldClick() }
+        if hasSession, let heldCandidate, heldCandidate.time == recognizer.tipTapCandidate?.time {
+            discardingSession = true
+        }
+        guard heldPID == NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        replay(down)
+        if let heldUp { replay(heldUp) }
+        trackpadButtonPressed = heldUp == nil
+    }
+
     // TipTap は追加の指が触れた瞬間にも確定する。離指時に届く同じ操作のクリックだけを消費する。
     func consumeTipTapClick(type: CGEventType, subtype: Int64, time: TimeInterval, hardware: Bool) -> Bool {
         let trackpad = EventTapService.isTrackpadPointerEvent(subtype: subtype)
@@ -303,11 +385,11 @@ struct MultitouchDeviceClassifier {
         switch type {
         case .leftMouseDown:
             consumingTipTapClick = false
-            guard let pendingTipTap, (0...GestureRecognizer.maximumTapDuration).contains(time - pendingTipTap.time)
+            guard let pendingTipTap, (-Self.clickWindow...GestureRecognizer.maximumTapDuration).contains(time - pendingTipTap.time)
             else { return false }
-            // subtype 0 はマウスと区別できない。3本以上の接触中か、離指前後の数フレームだけに限定。
-            let nearRelease = tipTapReleaseTime.map { abs(time - $0) <= 0.032 } ?? false
-            guard trackpad || pendingTipTap.touches.count >= 3 || nearRelease else { return false }
+            // subtype 0 はマウスと区別できない。追加の指の接触中か離指直後だけに限定。
+            let nearRelease = tipTapReleaseTime.map { abs(time - $0) <= Self.clickWindow } ?? false
+            guard trackpad || tipTapReleaseTime == nil || nearRelease else { return false }
             self.pendingTipTap = nil
             consumingTipTapClick = true
             return true
@@ -529,6 +611,7 @@ struct MultitouchDeviceClassifier {
         var frame = frame
         frame.typingActive = frame.device == .trackpad && typing.suppressesTap(at: ProcessInfo.processInfo.systemUptime)
         frame.trackpadButtonPressed = frame.device == .trackpad ? trackpadButtonPressed : nil
+        let candidateTime = heldCandidate == nil ? nil : recognizer.tipTapCandidate?.time
         guard let gesture = recognizer.update(frame),
             let rule = currentGestureProfile.matchingRule(
                 for: gesture,
@@ -541,8 +624,20 @@ struct MultitouchDeviceClassifier {
                 device: frame.device)
         else { return nil }
         if frame.device == .trackpad, Self.isTipTap(gesture), case .keyboardShortcut = rule.action {
-            pendingTipTap = frame
-            tipTapReleaseTime = nil
+            if let heldCandidate, heldCandidate.gesture == gesture, heldCandidate.time == candidateTime {
+                let awaitingUp = heldUp == nil
+                clearHeldClick()
+                consumingTipTapClick = awaitingUp
+            } else {
+                pendingTipTap = frame
+                let anchors = switch gesture {
+                case .tipTapLeft, .tipTapRight: 1
+                case .tipTapLeftTwoFinger, .tipTapRightTwoFinger, .tipTapMiddle: 2
+                case .tipTapLeftThreeFinger, .tipTapRightThreeFinger: 3
+                default: 4
+                }
+                tipTapReleaseTime = frame.touches.count <= anchors ? frame.time : nil
+            }
         }
         return (gesture, rule)
     }

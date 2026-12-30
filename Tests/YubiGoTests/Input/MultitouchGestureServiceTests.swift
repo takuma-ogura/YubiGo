@@ -3,6 +3,89 @@ import Testing
 @testable import YubiGoCore
 
 @Suite struct MultitouchGestureServiceTests {
+    @Test @MainActor func hardwareClickFollowsOneFingerReleaseOnlyOnce() {
+        let service = MultitouchGestureService.shared
+        let previous = currentGestureProfile
+        defer { MultitouchGestureService.updateProfile(previous) }
+        MultitouchGestureService.updateProfile(GestureProfile(rules: [
+            .init(appName: "Global", appBundleID: "BT.G", gesture: .tipTapRight,
+                  action: .keyboardShortcut([.control, .tab]))
+        ]))
+        let anchor = TouchPoint(id: 1, x: 0.4, y: 0.5)
+        let tap = TouchPoint(id: 2, x: 0.6, y: 0.5)
+        func feed(_ time: Double, _ touches: [TouchPoint]) -> GestureKind? {
+            service.matchedRule(for: TouchFrame(time: time, touches: touches), frontmostBundleID: "test")?.gesture
+        }
+        for time in [1.0, 1.4] {
+            #expect(feed(time, [anchor]) == nil)
+            #expect(feed(time + 0.10, [anchor, tap]) == nil)
+            #expect(feed(time + 0.16, [anchor]) == .tipTapRight)
+            #expect(service.consumeTipTapClick(type: .leftMouseDown, subtype: 0, time: time + 0.17, hardware: true))
+            #expect(service.consumeTipTapClick(type: .leftMouseUp, subtype: 0, time: time + 0.18, hardware: true))
+            #expect(!service.consumeTipTapClick(type: .leftMouseDown, subtype: 0, time: time + 0.19, hardware: true))
+        }
+    }
+
+    @Test @MainActor func clickBeforeRecognitionResolvesToShortcutOrOriginalDrag() throws {
+        let service = MultitouchGestureService.shared
+        let previous = currentGestureProfile
+        defer {
+            service.resetClickTracking()
+            MultitouchGestureService.updateProfile(previous)
+        }
+        let rule = GestureRule(appName: "Global", appBundleID: "BT.G", gesture: .tipTapRight,
+                               action: .keyboardShortcut([.control, .tab]))
+        let anchor = TouchPoint(id: 1, x: 0.4, y: 0.5)
+        let tap = TouchPoint(id: 2, x: 0.6, y: 0.5)
+        var replayed: [CGEventType] = []
+        func click(_ type: CGEventType, _ time: Double, x: CGFloat = 0) throws -> Bool {
+            let event = try #require(CGEvent(mouseEventSource: nil, mouseType: type,
+                                            mouseCursorPosition: CGPoint(x: x, y: 0), mouseButton: .left))
+            event.timestamp = UInt64(time * 1e9)
+            event.setIntegerValueField(.mouseEventSubtype, value: 3)
+            return service.filterClick(event) { replayed.append($0.type) }
+        }
+        func feed(_ time: Double, _ touches: [TouchPoint]) -> GestureKind? {
+            service.matchedRule(for: TouchFrame(time: time, touches: touches), frontmostBundleID: "test")?.gesture
+        }
+        func begin() {
+            MultitouchGestureService.updateProfile(GestureProfile(rules: [rule]))
+            _ = feed(1, [anchor])
+            _ = feed(1.1, [anchor, tap])
+        }
+        #expect(try !click(.leftMouseDown, 0.8))
+        #expect(try !click(.leftMouseUp, 0.9))
+        begin()
+        #expect(try click(.leftMouseDown, 1.15))
+        #expect(try click(.leftMouseUp, 1.155))
+        #expect(feed(1.16, [anchor]) == .tipTapRight)
+        #expect(try !click(.leftMouseDown, 1.18))
+        #expect(try !click(.leftMouseUp, 1.19))
+        #expect(replayed.isEmpty)
+
+        begin()
+        #expect(try click(.leftMouseDown, 1.15))
+        #expect(feed(1.16, [anchor]) == .tipTapRight)
+        #expect(try click(.leftMouseDragged, 1.165, x: 5))
+        #expect(try click(.leftMouseUp, 1.17))
+        #expect(replayed.isEmpty)
+
+        begin()
+        #expect(try click(.leftMouseDown, 1.15))
+        #expect(try click(.leftMouseUp, 1.16))
+        service.releaseClick { replayed.append($0.type) }
+        #expect(replayed == [.leftMouseDown, .leftMouseUp])
+        #expect(feed(1.21, [anchor]) == nil)
+        replayed.removeAll()
+
+        begin()
+        #expect(try click(.leftMouseDown, 1.15))
+        #expect(try !click(.leftMouseDragged, 1.16, x: 8))
+        #expect(replayed == [.leftMouseDown])
+        #expect(try !click(.leftMouseUp, 1.17, x: 8))
+        #expect(feed(1.18, [anchor]) == nil)
+    }
+
     @Test @MainActor func heliumCloseTabConsumesOnlyTheMatchingTrackpadClick() {
         let service = MultitouchGestureService.shared
         let previous = currentGestureProfile
@@ -51,6 +134,9 @@ import Testing
         begin(close)
         #expect(!consumed(.leftMouseDown, 1.50))
         begin(close)
+        #expect(consumed(.leftMouseDown, 1.095))
+        #expect(consumed(.leftMouseUp, 1.17))
+        begin(close)
         #expect(feed(1.28, anchors + [TouchPoint(id: 0, x: 0.3, y: 0.52)]) == close)
         #expect(feed(1.29, anchors + [tap]) == nil)
         #expect(feed(1.34, anchors) == nil)
@@ -63,6 +149,9 @@ import Testing
         #expect(!consumed(.leftMouseDown, 1.17, subtype: 0, hardware: true))
         begin(close)
         #expect(!consumed(.leftMouseDown, 1.23, subtype: 0, hardware: true))
+        begin(close)
+        #expect(consumed(.leftMouseDown, 1.20, subtype: 0, hardware: true))
+        #expect(consumed(.leftMouseUp, 1.21, subtype: 0, hardware: true))
         #expect(feed(1.28, anchors + [tap]) == close)
         #expect(consumed(.leftMouseDown, 1.333, subtype: 0, hardware: true))
         #expect(consumed(.leftMouseUp, 1.406, subtype: 0, hardware: true))

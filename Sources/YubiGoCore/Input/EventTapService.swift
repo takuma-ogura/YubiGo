@@ -1193,7 +1193,7 @@ private func eventTapCallback(
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         MainActor.assumeIsolated {
             MultitouchGestureService.shared.typing = TypingActivity()
-            MultitouchGestureService.shared.trackpadButtonPressed = false
+            MultitouchGestureService.shared.resetClickTracking()
         }
     }
     if type == .tapDisabledByTimeout {
@@ -1250,18 +1250,11 @@ private func eventTapCallback(
     }
 
     if type == .leftMouseDown || type == .leftMouseDragged || type == .leftMouseUp {
-        let subtype = event.getIntegerValueField(.mouseEventSubtype)
-        let time = event.seconds
-        let hardware = event.getIntegerValueField(.eventSourceUnixProcessID) == 0
+        // メインRunLoop上で同期的に使用する。コールバックを越えて保持するのはイベントのコピーだけ。
+        nonisolated(unsafe) let input = event
+        nonisolated(unsafe) let tap = proxy
         if MainActor.assumeIsolated({
-            let consumed = MultitouchGestureService.shared.consumeTipTapClick(
-                type: type, subtype: subtype, time: time, hardware: hardware)
-            if !consumed {
-                MultitouchGestureService.shared.observeTrackpadClick(type: type, subtype: subtype, hardware: hardware)
-            } else if type == .leftMouseUp {
-                MultitouchGestureService.shared.trackpadButtonPressed = false
-            }
-            return consumed
+            MultitouchGestureService.shared.filterClick(input) { $0.tapPostEvent(tap) }
         }) { return nil }
     }
 
@@ -1589,7 +1582,7 @@ private extension GestureProfile {
     }
 }
 
-private extension CGEvent {
+extension CGEvent {
     var seconds: TimeInterval {
         TimeInterval(timestamp) / 1_000_000_000
     }

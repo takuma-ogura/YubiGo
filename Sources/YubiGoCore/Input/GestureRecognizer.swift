@@ -480,6 +480,19 @@ public struct GestureRecognizer: Sendable {
         return gesture
     }
 
+    var tipTapCandidate: (gesture: GestureKind, time: TimeInterval)? {
+        guard let peak = tipTapPeak, peak.device == .trackpad, !tipTapPeakInvalid,
+              !pressRecognized, let start else { return nil }
+        let anchor = switch start.touches.count {
+        case 1: lastSingleFingerAnchor ?? start
+        case 2: lastTwoFingerAnchor ?? start
+        default: start
+        }
+        guard let gesture = recognizeTipTap(anchor: anchor.touches, peak: peak.touches),
+              isTipTapEnabled(gesture) else { return nil }
+        return (gesture, peak.time)
+    }
+
     private func canTrackTipTap(anchorCount: Int) -> Bool {
         guard configuration.enabledTipTapGestures?.isEmpty != true else { return false }
         return (1...3).contains(anchorCount) || (anchorCount == 4 && configuration.fourFingerTipTapRecognition)
