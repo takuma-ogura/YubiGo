@@ -41,6 +41,6 @@
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>YubiGo! は Bluetooth LE Proximity trigger を検出するために Bluetooth を使用します。</string>
     <key>NSHumanReadableCopyright</key>
-    <string>Copyright © 2026 Ogura Takuma. All rights reserved.</string>
+    <string>Copyright © 2026 Ogura Takuma</string>
 </dict>
 </plist>
