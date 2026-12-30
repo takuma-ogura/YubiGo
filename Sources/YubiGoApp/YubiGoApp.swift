@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarProvider {
     private var agentServer: DispatchSourceRead?
 
     private let conflictingApps = [
-        "cursor-speed", "LinearMouse", "CursorSense",
+        "LinearMouse", "CursorSense",
         "SmoothMouse", "SteerMouse", "BetterTouchTool",
     ]
 
