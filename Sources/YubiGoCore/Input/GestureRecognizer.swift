@@ -127,10 +127,12 @@ public struct GestureRecognizer: Sendable {
     private var start: TouchFrame?
     private var swipeStart: TouchFrame?
     private var rejectSingleTap = false
+    private var rejectTipTap = false
     private var tipTapPeak: TouchFrame?
     private var lastSingleFingerAnchor: TouchFrame?
     private var lastTwoFingerAnchor: TouchFrame?
     private var tipTapPeakInvalid = false
+    private var tipTapAwaitingContact = false
     private var tipTapContactIDs = Set<Int>()
     private var tipTapContactSamples = 0
     private var tipTapContactStartTime: TimeInterval?
@@ -174,13 +176,14 @@ public struct GestureRecognizer: Sendable {
         }
 
         if frame.device == .trackpad {
-            if frame.typingActive || frame.touches.count > 1 || frame.touches.first?.isPalm == true {
-                rejectSingleTap = true
-            }
+            // 入力中や手のひらの接触は途中で判定が外れるため、全指を離すまで覚えておく。
+            if frame.typingActive || frame.touches.contains(where: \.isPalm) { rejectTipTap = true }
+            if rejectTipTap || frame.touches.count > 1 { rejectSingleTap = true }
             updateSwipeStart(frame)
         }
         updateRecentTwoFingerAnchor(with: frame)
         if start == nil, let tipTap = recognizeRecentTwoFingerTipTap(in: frame) {
+            guard frame.isFullyInContact else { return nil }
             start = frame
             tipTapPeak = nil
             tipTapContactIDs = Set(frame.touches.map(\.id))
@@ -213,10 +216,12 @@ public struct GestureRecognizer: Sendable {
             }
             start = nil
             rejectSingleTap = false
+            rejectTipTap = false
             tipTapPeak = nil
             lastSingleFingerAnchor = nil
             lastTwoFingerAnchor = nil
             tipTapPeakInvalid = false
+            tipTapAwaitingContact = false
             tipTapContactIDs = []
             tipTapContactSamples = 0
             tipTapContactStartTime = nil
@@ -241,6 +246,7 @@ public struct GestureRecognizer: Sendable {
 
         if start == nil {
             start = frame
+            tipTapAwaitingContact = !frame.isFullyInContact
             lastSingleFingerAnchor = frame.touches.count == 1 ? frame : nil
             lastTwoFingerAnchor = frame.touches.count == 2 ? frame : nil
             lastDrawingName = nil
@@ -256,11 +262,13 @@ public struct GestureRecognizer: Sendable {
             }
         } else if frame.touches.count == 2, start?.touches.count == 2, tipTapPeak == nil, !pressRecognized {
             centerPath.append(frame.center)
+            if frame.isFullyInContact { tipTapAwaitingContact = false }
             if configuration.enabledTipTapGestures?.isEmpty != true {
                 lastTwoFingerAnchor = frame
             }
         } else {
             centerPath.append(frame.center)
+            followAnchorWhileAwaitingContact(in: frame)
         }
         guard let start else { return nil }
 
@@ -339,6 +347,7 @@ public struct GestureRecognizer: Sendable {
 
         if !pressRecognized,
            !pressureSuppressesTipTap,
+           !tipTapAwaitingContact,
            let peak = tipTapPeak,
            frame.touches.count == peak.touches.count,
             frame.time - peak.time > 0.35
@@ -352,7 +361,7 @@ public struct GestureRecognizer: Sendable {
 
         if !pressRecognized,
            !pressureSuppressesTipTap,
-           tipTapPeak == nil,
+           tipTapPeak == nil || (tipTapAwaitingContact && frame.isFullyInContact),
            canTrackTipTap(anchorCount: start.touches.count),
            frame.touches.count == start.touches.count + 1 {
             let anchor = start.touches.count == 2 ? lastTwoFingerAnchor ?? start : start
@@ -403,11 +412,24 @@ public struct GestureRecognizer: Sendable {
 
     private mutating func beginTipTapPeak(_ frame: TouchFrame) {
         tipTapPeak = frame
-        tipTapPeakInvalid = false
+        // 着地途中の非接触サンプルでは確定せず、全指が触れたフレームから数え直す。
+        tipTapAwaitingContact = !frame.isFullyInContact
+        tipTapPeakInvalid = tipTapAwaitingContact
         tipTapContactIDs = Set(frame.touches.map(\.id))
         tipTapContactSamples = 1
         tipTapContactStartTime = frame.time
         tipTapRapidInvalid = false
+    }
+
+    // 接触を待つ間に固定指が動いても、古い位置と比べて左右や固定指を取り違えない。
+    private mutating func followAnchorWhileAwaitingContact(in frame: TouchFrame) {
+        guard tipTapAwaitingContact, tipTapPeak != nil, let start, start.touches.count <= 2 else { return }
+        let previous = (start.touches.count == 1 ? lastSingleFingerAnchor : lastTwoFingerAnchor) ?? start
+        var anchor = frame
+        anchor.touches.removeAll { !$0.isContact }
+        // 追加の指が先に接触しても固定指とみなさないよう、数ではなくIDで照合する。
+        guard Set(anchor.touches.map(\.id)) == Set(previous.touches.map(\.id)) else { return }
+        if start.touches.count == 1 { lastSingleFingerAnchor = anchor } else { lastTwoFingerAnchor = anchor }
     }
 
     private func rapidTipTapSamplesAreStable(from peak: TouchFrame, to current: TouchFrame) -> Bool {
@@ -451,6 +473,7 @@ public struct GestureRecognizer: Sendable {
     }
 
     private mutating func recordTipTap(_ gesture: GestureKind, at frame: TouchFrame, immediate: Bool = false) -> GestureKind? {
+        guard !rejectTipTap else { return nil }
         let memory = TipTapMemory(
             gesture: gesture,
             time: frame.time,
@@ -481,7 +504,7 @@ public struct GestureRecognizer: Sendable {
     }
 
     var tipTapCandidate: (gesture: GestureKind, time: TimeInterval)? {
-        guard let peak = tipTapPeak, peak.device == .trackpad, !tipTapPeakInvalid,
+        guard !rejectTipTap, let peak = tipTapPeak, peak.device == .trackpad, !tipTapPeakInvalid,
               !pressRecognized, let start else { return nil }
         let anchor = switch start.touches.count {
         case 1: lastSingleFingerAnchor ?? start
@@ -620,9 +643,11 @@ public struct GestureRecognizer: Sendable {
                                         .fourFingerSwipeUp, .fourFingerSwipeDown,
                                         .fourFingerSwipeLeft, .fourFingerSwipeRight]) {
             tipTapPeakInvalid = true
+            tipTapAwaitingContact = false
             return nil
         }
-        guard configuration.immediateTipTapRecognition,
+        guard !tipTapAwaitingContact,
+              configuration.immediateTipTapRecognition,
               anchor.touches.count >= 2,
               canTrackTipTap(anchorCount: anchor.touches.count),
               let tipTap = recognizeTipTap(anchor: anchor.touches, peak: peak.touches),
@@ -639,7 +664,10 @@ public struct GestureRecognizer: Sendable {
 
     private mutating func recognizePendingTipTap(from first: TouchFrame, to current: TouchFrame) -> GestureKind? {
         if let peak = tipTapPeak, current.touches.count == first.touches.count {
-            defer { tipTapPeak = nil }
+            defer {
+                tipTapPeak = nil
+                tipTapAwaitingContact = !current.isFullyInContact
+            }
             let anchor =
                 if first.touches.count == 1 {
                     lastSingleFingerAnchor ?? first
@@ -657,7 +685,8 @@ public struct GestureRecognizer: Sendable {
             return tipTap
         }
 
-        guard first.touches.count == 2, current.touches.count == 1, current.time - first.time <= 0.35,
+        guard !tipTapAwaitingContact,
+              first.touches.count == 2, current.touches.count == 1, current.time - first.time <= 0.35,
               let tipTap = oneFingerTipTapRelease(from: first.touches, to: current.touches),
               isTipTapEnabled(tipTap)
         else { return nil }
@@ -874,7 +903,7 @@ public struct GestureRecognizer: Sendable {
             return recognizeContinuousEdgeSwipe(from: first, dx: dx, dy: dy)
         }
 
-        if first.touches.count == 2, current.touches.count == 1, elapsed <= 0.20 {
+        if !tipTapAwaitingContact, first.touches.count == 2, current.touches.count == 1, elapsed <= 0.20 {
             guard let tipTap = oneFingerTipTapRelease(from: first.touches, to: current.touches),
                   isTipTapEnabled(tipTap) else { return nil }
             return tipTap
@@ -903,7 +932,7 @@ public struct GestureRecognizer: Sendable {
               canTrackTipTap(anchorCount: first.touches.count),
               peak.touches.count == first.touches.count + 1,
               current.touches.count == peak.touches.count,
-              current.time - peak.time <= 0.35 else {
+              tipTapAwaitingContact || current.time - peak.time <= 0.35 else {
             return false
         }
         return true
@@ -1070,6 +1099,7 @@ public struct GestureRecognizer: Sendable {
 
     private func recognizeTipSwipe(from first: TouchFrame, to current: TouchFrame) -> GestureKind? {
         if first.touches.count == 2, current.touches.count == 3, let peak = tipTapPeak {
+            guard !tipTapAwaitingContact else { return nil }
             return recognizeTwoFingerFixedTipSwipe(anchor: first.touches, peak: peak.touches, current: current.touches)
         }
 
@@ -1496,6 +1526,8 @@ private extension GestureKind {
 }
 
 private extension TouchFrame {
+    var isFullyInContact: Bool { touches.allSatisfy(\.isContact) }
+
     var center: (x: Double, y: Double) {
         let count = Double(touches.count)
         let x = touches.reduce(0) { $0 + $1.x } / count

@@ -96,7 +96,7 @@ import Testing
         #expect(!typing.suppressesTap(at: 5.251))
     }
 
-    @Test func typingDuringAnyPhaseBlocksOnlySingleTap() {
+    @Test func typingDuringAnyPhaseBlocksSingleTapAndTipTap() {
         for phase in [0, 1, 2] {
             var recognizer = GestureRecognizer()
             for i in 0...2 {
@@ -112,8 +112,206 @@ import Testing
         for (i, count) in [1, 2, 1, 2, 1].enumerated() {
             var frame = fingers(count, 0.5, at: Double(i) * 0.1)
             frame.typingActive = true
-            let result = recognizer.update(frame)
-            if i == 2 || i == 4 { #expect(result == .tipTapRight) }
+            #expect(recognizer.update(frame) != .tipTapRight)
+        }
+    }
+
+    private static let tipTaps: [GestureKind] = [.tipTapLeft, .tipTapRight, .tipTapLeftTwoFinger, .tipTapRightTwoFinger]
+
+    private func anchorCount(_ gesture: GestureKind) -> Int {
+        gesture == .tipTapLeft || gesture == .tipTapRight ? 1 : 2
+    }
+
+    private func anchorFrame(_ gesture: GestureKind, at time: Double) -> TouchFrame {
+        fingers(anchorCount(gesture), 0.5, at: time)
+    }
+
+    /// 固定した指に、左右どちらかの追加の指を足したフレーム。
+    private func tappedFrame(_ gesture: GestureKind, at time: Double, state: UInt32 = 4) -> TouchFrame {
+        var frame = anchorFrame(gesture, at: time)
+        let left = gesture == .tipTapLeft || gesture == .tipTapLeftTwoFinger
+        frame.touches.append(contact(id: 9, x: left ? 0.15 : 0.75, state: state))
+        return frame
+    }
+
+    private func contact(id: Int, x: Double, y: Double = 0.5, pressure: Double = 0.2, state: UInt32) -> TouchPoint {
+        var point = TouchPoint(id: id, x: x, y: y, pressure: pressure)
+        point.applyTrackpadContact(state: state, majorAxis: 3, minorAxis: 3)
+        return point
+    }
+
+    /// 指を固定したまま2回タップし、最後に全指を離す。
+    private func doubleTipTap(_ gesture: GestureKind, at time: Double) -> [TouchFrame] {
+        [anchorFrame(gesture, at: time), tappedFrame(gesture, at: time + 0.1), anchorFrame(gesture, at: time + 0.16),
+         tappedFrame(gesture, at: time + 0.26), anchorFrame(gesture, at: time + 0.32), fingers(0, 0, at: time + 0.4)]
+    }
+
+    private func block(_ frame: inout TouchFrame, byPalm: Bool) {
+        if byPalm {
+            frame.touches[frame.touches.count - 1].applyTrackpadContact(state: 4, majorAxis: 15, minorAxis: 15)
+        } else {
+            frame.typingActive = true
+        }
+    }
+
+    private func recognizedTipTaps(_ frames: [TouchFrame], with recognizer: inout GestureRecognizer) -> [GestureKind] {
+        let kinds = Self.tipTaps + [.tipTapMiddle, .tipTapLeftThreeFinger, .tipTapRightThreeFinger]
+        return frames.compactMap { recognizer.update($0) }.filter(kinds.contains)
+    }
+
+    @Test(arguments: tipTaps, [false, true])
+    func typingOrPalmInOneFrameBlocksTipTapUntilLift(gesture: GestureKind, byPalm: Bool) {
+        for phase in 0...2 {
+            var recognizer = GestureRecognizer(configuration: .init(immediateTipTapRecognition: true))
+            var frames = doubleTipTap(gesture, at: 0)
+            block(&frames[phase], byPalm: byPalm)
+            // 2本固定は追加の指が触れた時点で確定するため、離す瞬間の入力で止まるのは2回目から。
+            let confirmedBeforeBlock = phase == 2 && anchorCount(gesture) == 2
+            #expect(recognizedTipTaps(frames, with: &recognizer) == (confirmedBeforeBlock ? [gesture] : []))
+            #expect(recognizedTipTaps(doubleTipTap(gesture, at: 1), with: &recognizer) == [gesture, gesture])
+        }
+    }
+
+    @Test(arguments: tipTaps, [false, true])
+    func typingOrPalmDoesNotHoldClickForTipTap(gesture: GestureKind, byPalm: Bool) {
+        for phase in [nil, 0, 1] {
+            var recognizer = GestureRecognizer()
+            var frames = Array(doubleTipTap(gesture, at: 0).prefix(2))
+            if let phase { block(&frames[phase], byPalm: byPalm) }
+            for frame in frames { _ = recognizer.update(frame) }
+            #expect(recognizer.tipTapCandidate?.gesture == (phase == nil ? gesture : nil))
+        }
+    }
+
+    @Test(arguments: tipTaps)
+    func tipTapStartsWhenAddedFingerMakesContact(gesture: GestureKind) {
+        for (hoverSamples, contacts) in [(3, false), (1, true), (3, true), (60, true)] {
+            var recognizer = GestureRecognizer(configuration: .init(immediateTipTapRecognition: true))
+            _ = recognizer.update(anchorFrame(gesture, at: 0))
+            let states = Array(repeating: UInt32(2), count: hoverSamples) + (contacts ? [3, 4, 4] : [])
+            var results: [GestureKind] = []
+            for (index, state) in states.enumerated() {
+                results += recognizedTipTaps([tappedFrame(gesture, at: 0.1 + Double(index) * 0.008, state: state)], with: &recognizer)
+                if state == 2 {
+                    #expect(results.isEmpty)
+                    #expect(recognizer.tipTapCandidate == nil)
+                }
+            }
+            let end = 0.1 + Double(states.count) * 0.008
+            results += recognizedTipTaps([anchorFrame(gesture, at: end), fingers(0, 0, at: end + 0.05)], with: &recognizer)
+            #expect(results == (contacts ? [gesture] : []))
+        }
+    }
+
+    @Test(arguments: [GestureKind.tipTapLeftTwoFinger, .tipTapRightTwoFinger])
+    func liftedAnchorRepeatWaitsForContact(gesture: GestureKind) {
+        for contacts in [false, true] {
+            var recognizer = GestureRecognizer(configuration: .init(immediateTipTapRecognition: true))
+            let first = [anchorFrame(gesture, at: 0), tappedFrame(gesture, at: 0.1), fingers(0, 0, at: 0.16)]
+            #expect(recognizedTipTaps(first, with: &recognizer) == [gesture])
+            let states: [UInt32] = [2, 2] + (contacts ? [3, 4] : [])
+            var frames = states.enumerated().map { tappedFrame(gesture, at: 0.2 + Double($0.offset) * 0.008, state: $0.element) }
+            frames += [anchorFrame(gesture, at: 0.24), fingers(0, 0, at: 0.28)]
+            #expect(recognizedTipTaps(frames, with: &recognizer) == (contacts ? [gesture] : []))
+        }
+    }
+
+    @Test func simultaneousLandingIgnoresFingerThatNeverMakesContact() {
+        for contacts in [false, true] {
+            var recognizer = GestureRecognizer()
+            let frames = [tappedFrame(.tipTapRight, at: 0, state: 2), tappedFrame(.tipTapRight, at: 0.008, state: contacts ? 4 : 2),
+                          anchorFrame(.tipTapRight, at: 0.1), fingers(0, 0, at: 0.15)]
+            #expect(recognizedTipTaps(frames, with: &recognizer) == (contacts ? [.tipTapRight] : []))
+        }
+    }
+
+    @Test func hoverDuringStaggeredLandingKeepsSwipeAndThreeFingerAnchor() {
+        let xs = [0.65, 0.55, 0.45, 0.35]
+        func frame(_ time: Double, _ states: [UInt32], y: Double = 0.3) -> TouchFrame {
+            TouchFrame(time: time, touches: states.enumerated().map { contact(id: $0.offset, x: xs[$0.offset], y: y, state: $0.element) })
+        }
+        // 3本目が非接触のまま遅れて接触しても、着地途中の指をタブ操作にしない。
+        var swipe = GestureRecognizer(configuration: heliumProfile.recognitionConfiguration)
+        let landing = [frame(0, [4, 4]), frame(0.016, [4, 4, 2]), frame(0.032, [4, 4, 2]), frame(0.048, [4, 4, 4]), frame(0.052, [4, 4, 4, 4])]
+        #expect(recognizedTipTaps(landing, with: &swipe).isEmpty)
+        #expect(swipe.update(frame(0.12, [4, 4, 4, 4], y: 0.6)) == .fourFingerSwipeDown)
+
+        // 非接触の着地が重なっても、3本固定の土台は保つ。
+        var anchored = GestureRecognizer(configuration: heliumProfile.recognitionConfiguration)
+        let anchors = [frame(0, [2]), frame(0.008, [2, 2]), frame(0.016, [2, 2, 2]), frame(0.024, [4, 4, 4]), frame(0.4, [4, 4, 4])]
+        #expect(recognizedTipTaps(anchors, with: &anchored).isEmpty)
+        #expect(recognizedTipTaps([frame(0.5, [4, 4, 4, 2]), frame(0.508, [4, 4, 4, 4])], with: &anchored) == [.tipTapLeftThreeFinger])
+    }
+
+    private func row(_ time: Double, _ points: [(id: Int, x: Double, state: UInt32)], pressure: Double = 0.2) -> TouchFrame {
+        TouchFrame(time: time, touches: points.map { contact(id: $0.id, x: $0.x, pressure: $0.id == 9 ? 0.1 : pressure, state: $0.state) })
+    }
+
+    @Test func longHoverDoesNotTurnPressedAnchorsIntoClick() {
+        for (gesture, anchors) in [(GestureKind.tipTapLeft, [(1, 0.5, UInt32(4))]),
+                                   (.tipTapLeftTwoFinger, [(1, 0.5, 4), (2, 0.6, 4)])] {
+            var recognizer = GestureRecognizer(configuration: .init(immediateTipTapRecognition: true))
+            _ = recognizer.update(row(0, anchors, pressure: 0.6))
+            for index in 0...37 {
+                #expect(recognizer.update(row(0.1 + Double(index) * 0.01, anchors + [(9, 0.3, 2)], pressure: 0.6)) == nil)
+            }
+            let tap = [row(0.5, anchors + [(9, 0.3, 4)], pressure: 0.6), row(0.56, anchors, pressure: 0.6), fingers(0, 0, at: 0.6)]
+            #expect(recognizedTipTaps(tap, with: &recognizer) == [gesture])
+        }
+    }
+
+    @Test func movingAnchorIsFollowedWhileAddedFingerHovers() {
+        func results(_ frames: [TouchFrame]) -> [GestureKind] {
+            var recognizer = GestureRecognizer(configuration: .init(immediateTipTapRecognition: true))
+            return recognizedTipTaps(frames, with: &recognizer)
+        }
+        // 固定した2本が追加の指へ寄っても、左右を取り違えない。
+        #expect(results([row(0, [(1, 0.5, 4), (2, 0.6, 4)]), row(0.1, [(1, 0.5, 4), (2, 0.6, 4), (9, 0.42, 2)]),
+                         row(0.2, [(1, 0.58, 4), (2, 0.68, 4), (9, 0.45, 2)]),
+                         row(0.3, [(1, 0.58, 4), (2, 0.68, 4), (9, 0.45, 4)])]) == [.tipTapLeftTwoFinger])
+
+        // 1本ずつ着地した2本固定も、大きく動いて静止した位置を土台にする。
+        #expect(results([row(0, [(1, 0.4, 4)]), row(0.1, [(1, 0.4, 4), (2, 0.5, 4)])]
+            + (0...8).map { row(0.2 + Double($0) * 0.05, [(1, 0.4 + Double($0) * 0.04, 4), (2, 0.5 + Double($0) * 0.04, 4), (9, 0.55, 2)]) }
+            + [row(0.7, [(1, 0.72, 4), (2, 0.82, 4), (9, 0.55, 4)]), row(0.76, [(1, 0.72, 4), (2, 0.82, 4)])]) == [.tipTapLeftTwoFinger])
+
+        let moving = [row(0, [(1, 0.3, 4)])] + (0...10).map { row(0.1 + Double($0) * 0.04, [(1, 0.3 + Double($0) * 0.03, 4), (9, 0.33, 2)]) }
+            + [row(0.55, [(1, 0.6, 4), (9, 0.33, 4)])]
+        #expect(results(moving + [row(0.6, [(9, 0.33, 4)]), fingers(0, 0, at: 0.65)]).isEmpty)
+        #expect(results(moving + [row(0.6, [(1, 0.6, 4)]), fingers(0, 0, at: 0.65)]) == [.tipTapLeft])
+    }
+
+    @Test func laterFingerContactingFirstDoesNotBecomeAnchor() {
+        var recognizer = GestureRecognizer(configuration: .init(immediateTipTapRecognition: true))
+        let frames = [row(0, [(1, 0.4, 2)]), row(0.008, [(1, 0.4, 2), (9, 0.6, 2)]), row(0.016, [(1, 0.4, 2), (9, 0.6, 4)]),
+                      row(0.024, [(1, 0.4, 4), (9, 0.6, 4)]), row(0.08, [(9, 0.6, 4)]), fingers(0, 0, at: 0.1)]
+        #expect(recognizedTipTaps(frames, with: &recognizer).isEmpty)
+    }
+
+    @Test func vanishedHoverDoesNotChangeFollowingRelease() {
+        for (state, expected) in [(UInt32(4), [GestureKind.tipTapRight]), (2, [])] {
+            for hover in [false, true] {
+                var recognizer = GestureRecognizer()
+                let pair = [(id: 1, x: 0.4, state: UInt32(4)), (2, 0.6, state)]
+                let frames = [row(0, pair), row(0.05, pair + (hover ? [(9, 0.2, 2)] : [])), row(0.058, pair),
+                              row(0.066, [(1, 0.4, 4)]), fingers(0, 0, at: 0.1)]
+                #expect(recognizedTipTaps(frames, with: &recognizer) == expected)
+            }
+        }
+    }
+
+    @Test func twoFingerFixedTipSwipeRequiresContact() {
+        let anchors = [(id: 1, x: 0.5, state: UInt32(4)), (2, 0.6, 4)]
+        for contacts in [false, true] {
+            var recognizer = GestureRecognizer(configuration: .init(enabledTipTapGestures: [.tipTapLeftTwoFinger],
+                enabledGestures: [.tipSwipeLeftFingerLeft, .tipTapLeftTwoFinger]))
+            _ = recognizer.update(row(0, anchors))
+            for index in 0...40 {
+                #expect(recognizer.update(row(0.1 + Double(index) * 0.01, anchors + [(9, 0.3, 2)])) == nil)
+            }
+            let state: UInt32 = contacts ? 4 : 2
+            #expect(recognizer.update(row(0.6, anchors + [(9, 0.3, state)])) == nil)
+            #expect(recognizer.update(row(0.7, anchors + [(9, 0.17, state)])) == (contacts ? .tipSwipeLeftFingerLeft : nil))
         }
     }
 

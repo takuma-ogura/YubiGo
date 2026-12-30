@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import YubiGoCore
 
@@ -84,6 +85,49 @@ import Testing
         #expect(replayed == [.leftMouseDown])
         #expect(try !click(.leftMouseUp, 1.17, x: 8))
         #expect(feed(1.18, [anchor]) == nil)
+    }
+
+    @Test @MainActor func typingWhileClickIsHeldReplaysOriginalClickOnce() throws {
+        let service = MultitouchGestureService.shared
+        let previous = currentGestureProfile
+        let previousTyping = service.typing
+        defer {
+            service.resetClickTracking()
+            service.typing = previousTyping
+            MultitouchGestureService.updateProfile(previous)
+        }
+        let anchor = TouchPoint(id: 1, x: 0.4, y: 0.5)
+        let tap = TouchPoint(id: 2, x: 0.6, y: 0.5)
+        var replayed: [CGEventType] = []
+        func click(_ type: CGEventType, _ time: Double) throws -> Bool {
+            let event = try #require(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: .zero, mouseButton: .left))
+            event.timestamp = UInt64(time * 1e9)
+            event.setIntegerValueField(.mouseEventSubtype, value: 3)
+            return service.filterClick(event) { replayed.append($0.type) }
+        }
+        func feed(_ time: Double, _ touches: [TouchPoint]) -> GestureKind? {
+            service.matchedRule(for: TouchFrame(time: time, touches: touches), frontmostBundleID: "test")?.gesture
+        }
+        for upBeforeTyping in [true, false] {
+            replayed.removeAll()
+            service.typing = TypingActivity()
+            MultitouchGestureService.updateProfile(GestureProfile(rules: [
+                .init(appName: "Global", appBundleID: "BT.G", gesture: .tipTapRight, action: .keyboardShortcut([.control, .tab]))
+            ]))
+            _ = feed(1, [anchor])
+            _ = feed(1.1, [anchor, tap])
+            #expect(try click(.leftMouseDown, 1.15))
+            if upBeforeTyping { #expect(try click(.leftMouseUp, 1.155)) }
+            service.typing.observe(type: .keyDown, keyCode: 12, sourcePID: 0, sourceState: 1, isRepeat: false,
+                                   time: ProcessInfo.processInfo.systemUptime)
+            #expect(feed(1.16, [anchor]) == nil)
+            if !upBeforeTyping { #expect(try click(.leftMouseUp, 1.165)) }
+            #expect(replayed.isEmpty)
+            // 48msのタイマーが実イベントを送る前に、同期処理のまま記録用クロージャへ流す。
+            for _ in 0..<2 { service.releaseClick { replayed.append($0.type) } }
+            #expect(replayed == [.leftMouseDown, .leftMouseUp])
+            #expect(feed(1.2, []) == nil)
+        }
     }
 
     @Test @MainActor func heliumCloseTabConsumesOnlyTheMatchingTrackpadClick() {
