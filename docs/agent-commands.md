@@ -12,14 +12,14 @@ ybgo rules.list '{"appBundleID":"com.google.Chrome","enabled":true}'
 ```
 
 成功時は `{"ok":true,"result":...}`、失敗時は `{"ok":false,"error":"..."}` が返る。書き込み前に `status` の `bundleID` で対象を確認する。
-`profileLoadFailed` が true の場合は保存データを保護するため、ルール・プロファイル操作を拒否する。
+`status` の `profileLoadFailed` が true の場合は、保存データを保護するため `rules.*`、`profile.*`、`btt.*` を拒否する。
 
 ## 状態と設定
 
 | コマンド | 引数と結果 |
 | --- | --- |
 | `help` | コマンド名と使い方の一覧 |
-| `status` | バンドルID、前面アプリ、アクセシビリティ許可、読み込み状態、ルール件数 |
+| `status` | バンドル ID、前面アプリ、アクセシビリティ許可、読み込み状態（`profileLoadFailed`）、ルールとスクロール補正の件数 |
 | `catalog` | 使用可能なジェスチャー、修飾キー、ショートカットキー、デバイス、アクション例 |
 | `settings.get` | 設定をまとめて取得 |
 | `settings.set` | 変更する設定を1つ以上指定。変更後の設定を返す |
@@ -45,7 +45,7 @@ ybgo rules.add '{
 `id` は省略時に UUID を生成し、`requiredModifiers` は空配列、`isEnabled` は true が初期値。
 専用のトリガー条件は `configuration` に設定する。既存の設定例は `rules.get` で確認できる。
 ジェスチャーと異なる発火条件、空のキーボードショートカットやキー列は指定できない。
-スクリプトを含むルールは既存の設定を保持・無効化できる。CLI からスクリプトを新たに有効化することはできない。
+スクリプトを含むルールは、そのまま保持するか、無効化・削除できる。CLI から新規・変更済みのスクリプトを有効化したり、無効化したものを再び有効化したりすることはできない。
 トラックパッドと Magic Mouse のスクロールには修飾キーが必要。
 マウス操作の `clickCount` は 1〜100、`modifiers` は修飾キーだけを指定する。
 
@@ -69,9 +69,9 @@ ybgo rules.add '{
 
 `profile.export` は `rules` と `scrollModifiers` を含むプロファイルを返す。速度などは `settings.get` で別途取得できる。
 `profile.import` は `profile` と `mode` が必須。`merge` は既存の UUID・入力を優先して未登録分を追加する。
-`replace` は全ルールとスクロール補正を置き換える。置き換える前に現在の設定を別ファイルへ保存する。
+`replace` は全ルールとスクロール補正を置き換える。`profile` に `scrollModifiers` が必須。自動バックアップはないため、先に `profile.export` で現在の設定を別ファイルへ保存しておく。
 
-カーソル制御が重複するため、通常版と Dev 版は同時に起動しない。以下は jq で Dev 版から通常版へルールを移す例。
+カーソル制御が重複するため、通常版と Dev 版は同時に起動しない。以下は `jq`（未導入なら別途インストールする）で Dev 版から通常版へルールを移す例。
 
 1. Dev 版だけを起動し、Dev 版の `ybgo` で `bundleID` が `com.ogura.metal.dev` であることを確認して書き出す。
 
@@ -80,7 +80,7 @@ ybgo rules.add '{
    ybgo profile.export | jq -e 'select(.ok).result' > dev-profile.json
    ```
 
-2. 書き出しが成功したら、メニューバーから Dev 版を終了する。[接続手順](agent.md) に従い、通常版に切り替えて起動する。
+2. 書き出しが成功したら、メニューバーのアイコンを右クリックして Dev 版を終了する。[接続手順](agent.md) に従い、通常版に切り替えて起動する。
 3. 同じディレクトリで通常版の `ybgo` を使う。`bundleID` が `com.ogura.metal` であることを確認してマージする。
 
    ```sh
@@ -98,5 +98,5 @@ jq -e '{preset:.,overwrite:true}' preset.json | ybgo btt.preview -
 ```
 
 `preset` を省略すると YubiGo! が既定の BTT データベースを読む。ファイルから移す場合は JSON オブジェクトまたは配列を `preset` に渡す。
-`btt.preview` は書き込まずに集計する。`added`、`retained`、`replaced`、`disabled`、`skipped`、`conflicts` と `issues` を確認する。
+`btt.preview` は書き込まずに集計する。`added`、`retained`、`replaced`、`removed`、`disabled`、`skipped`、`conflicts` と `issues` を確認する。対応範囲は [BetterTouchTool の設定を取り込む](btt-migration.md) を参照。
 `btt.apply` は同じ引数で移行内容を再計算して保存する。既存ルールが優先され、競合を BTT 側の設定で上書きするには適用時にも `overwrite:true` が必要。

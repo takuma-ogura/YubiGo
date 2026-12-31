@@ -37,9 +37,9 @@
     <key>LSUIElement</key>
     <false/>
     <key>NSAccessibilityUsageDescription</key>
-    <string>YubiGo! はカーソル速度とスクロール速度をカスタマイズするために、アクセシビリティ権限が必要です。この権限により、マウスやトラックパッドの入力イベントを読み取り・調整します。</string>
+    <string>YubiGo! は、ジェスチャーに応じたショートカットの送信、文字入力中の誤認識の防止、カーソル・スクロール速度の調整にアクセシビリティ権限を使用します。この権限により、トラックパッド・マウス・キーボードの入力を処理します。</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>YubiGo! は Bluetooth LE Proximity trigger を検出するために Bluetooth を使用します。</string>
+    <string>YubiGo! は、Bluetooth LE 機器の接近・離脱で動くトリガーを有効にしたときに、その検出のために Bluetooth を使用します。</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 Ogura Takuma</string>
 </dict>
