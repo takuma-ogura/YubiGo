@@ -63,7 +63,7 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.delegate = self
         popover.contentSize = NSSize(width: 520, height: 260)
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(
+        let content = NSHostingController(
             rootView: PopoverView(state: state, onSync: onSync, runPanel: { [weak popover] panel in
                 guard let popover else { return .cancel }
                 return Self.withOpenPanel(in: popover) {
@@ -71,8 +71,17 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
                     panel.level = .popUpMenu
                     return panel.runModal()
                 }
+            }, onResize: { [weak popover] size in
+                guard let popover else { return }
+                // 標準のサイズ変更は一段で飛ぶため、1コマずつ届く大きさをそのまま反映する。
+                let animates = popover.animates
+                popover.animates = false
+                popover.contentSize = size
+                popover.animates = animates
             })
         )
+        content.sizingOptions = []
+        popover.contentViewController = content
 
         if let button = statusItem.button {
             button.image = AppResources.menuBarIcon

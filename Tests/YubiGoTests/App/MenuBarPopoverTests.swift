@@ -94,6 +94,60 @@ import Testing
         #expect(pixels.colorAt(x: 328, y: 57)?.alphaComponent == 0)
     }
 
+    @Test(arguments: [(4, 260), (5, 292), (10, 482), (11, 489), (40, 489)])
+    func ruleListGrowsWithRulesUpToLimit(count: Int, height: Int) throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(defaults: defaults)
+        state.gestureProfile = GestureProfile(rules: GestureKind.allCases.prefix(count).map {
+            GestureRule(appName: "Google Chrome", appBundleID: "com.google.Chrome",
+                        gesture: $0, action: .keyboardShortcut([.command, .keyT]))
+        })
+        let image = try #require(ImageRenderer(content: PopoverView(state: state, onSync: {})).cgImage)
+        #expect(image.width == 520 && image.height == height)
+    }
+
+    /// 高さは一段で飛ばず、途中の大きさを通って変わる。
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
+    func popoverHeightAnimatesWhenTabOrRuleCountChanges() async throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(defaults: defaults)
+        func rules(_ count: Int) -> GestureProfile {
+            GestureProfile(rules: GestureKind.allCases.prefix(count).map {
+                GestureRule(appName: "Google Chrome", appBundleID: "com.google.Chrome",
+                            gesture: $0, action: .keyboardShortcut([.command, .keyT]))
+            })
+        }
+        state.gestureProfile = rules(10)
+        var heights: [CGFloat] = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 482),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = NSHostingView(rootView: PopoverView(
+            state: state, onSync: {}, onResize: { heights.append($0.height) }
+        ))
+        window.orderFrontRegardless()
+        defer { window.close() }
+
+        func change(to height: CGFloat, _ action: () -> Void) async throws {
+            heights = []
+            action()
+            for _ in 0..<100 where heights.last != height { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(heights.last == height)
+            #expect(heights.contains { $0 > 260 && $0 < 482 })
+        }
+        for _ in 0..<100 where heights.last != 482 { try await Task.sleep(for: .milliseconds(20)) }
+        try await change(to: 260) { NotificationCenter.default.post(name: .metalPopoverTabSwipe, object: TabSwipe.Direction.next) }
+        try await change(to: 482) { NotificationCenter.default.post(name: .metalPopoverTabSwipe, object: TabSwipe.Direction.previous) }
+        try await change(to: 260) { state.gestureProfile = rules(3) }
+    }
+
     @Test func anchorIsIndependentAndDoesNotInterceptMenuBarClicks() {
         _ = NSApplication.shared
         let button = NSRect(x: 850, y: 850, width: 38, height: 30)

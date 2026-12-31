@@ -93,10 +93,26 @@ private struct TabButtonStyle: ButtonStyle {
     }
 }
 
+/// 高さをアニメーションの1コマごとに伝え、ポップオーバーの大きさを画面の動きにそろえる。
+private struct AnimatedHeight: ViewModifier, @preconcurrency Animatable {
+    var height: CGFloat
+    let onChange: (CGFloat) -> Void
+
+    var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: height, initial: true) { onChange(height) }
+    }
+}
+
 struct PopoverView: View {
     @Bindable var state: AppState
     var onSync: () -> Void
     var runPanel: (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() }
+    var onResize: (CGSize) -> Void = { _ in }
 
     @State private var tab = PopoverTab.gestures
     @State private var selectedBundle = "com.google.Chrome"
@@ -118,15 +134,29 @@ struct PopoverView: View {
     @Namespace private var tabNamespace
     @Namespace private var languageNamespace
 
+    private var slide: Animation? { reduceMotion ? nil : .timingCurve(0.32, 0, 0.16, 1, duration: 0.28) }
     private var fade: Animation? { reduceMotion ? nil : .easeOut(duration: 0.18) }
     private var strings: AppStrings { AppStrings(language: state.language) }
     private static let popoverSize = CGSize(width: 520, height: 260)
     private static let tabHeight: CGFloat = 42
-    private static let contentHeight = popoverSize.height - tabHeight
     private static let horizontalPadding: CGFloat = 28
     private static let gestureTopPadding: CGFloat = 14
     private static let gestureToolbarHeight: CGFloat = 34
     private static let gestureContentWidth = popoverSize.width - horizontalPadding * 2
+    private static let ruleRowHeight: CGFloat = 38
+    private static let maxVisibleRules = 10
+    private static let ruleListBottomMargin: CGFloat = 12
+
+    /// ルールの一覧だけ行数に合わせて伸ばす。上限を超えたら次の行を半分見せ、続きがあることを示す。
+    private var popoverHeight: CGFloat {
+        guard tab == .gestures, !composing else { return Self.popoverSize.height }
+        let count = currentRules.count
+        let list = count > Self.maxVisibleRules
+            ? (CGFloat(Self.maxVisibleRules) + 0.5) * Self.ruleRowHeight
+            : CGFloat(count) * Self.ruleRowHeight + Self.ruleListBottomMargin
+        return max(Self.popoverSize.height,
+                   Self.tabHeight + Self.gestureTopPadding + Self.gestureToolbarHeight + list)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -145,16 +175,22 @@ struct PopoverView: View {
                     .transition(.move(edge: .leading))
                 }
             }
-            .frame(width: Self.popoverSize.width, height: Self.contentHeight, alignment: .topLeading)
+            .frame(width: Self.popoverSize.width, height: popoverHeight - Self.tabHeight, alignment: .topLeading)
             .clipped()
         }
-        .frame(width: Self.popoverSize.width, height: Self.popoverSize.height, alignment: .topLeading)
+        .frame(width: Self.popoverSize.width, height: popoverHeight, alignment: .topLeading)
         .onAppear {
             if !apps.contains(where: { $0.bundle == selectedBundle }), let first = apps.first {
                 selectedBundle = first.bundle
             }
             syncDraftApp()
             launchAtLogin = LoginItemService.isEnabled
+        }
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .animation(slide) {
+            $0.modifier(AnimatedHeight(height: popoverHeight) { height in
+                onResize(CGSize(width: Self.popoverSize.width, height: height.rounded()))
+            })
         }
         .onDisappear {
             cancelRecording()
@@ -189,7 +225,7 @@ struct PopoverView: View {
             gestureMenuTrigger = false
             menuRuleID = nil
         }
-        withAnimation(reduceMotion ? nil : .timingCurve(0.32, 0, 0.16, 1, duration: 0.28)) {
+        withAnimation(slide) {
             tab = value
         }
     }
@@ -491,7 +527,7 @@ struct PopoverView: View {
     }
 
     private var gestureMainHeight: CGFloat {
-        Self.contentHeight - Self.gestureTopPadding - Self.gestureToolbarHeight
+        popoverHeight - Self.tabHeight - Self.gestureTopPadding - Self.gestureToolbarHeight
     }
 
     @ViewBuilder private var gestureMain: some View {
@@ -529,7 +565,7 @@ struct PopoverView: View {
 
     private var appsPopoverMaxHeight: CGFloat {
         let popupTopOffset = Self.tabHeight + Self.gestureTopPadding + Self.gestureToolbarHeight + 4
-        return Self.popoverSize.height - popupTopOffset - Self.popupBottomMargin
+        return popoverHeight - popupTopOffset - Self.popupBottomMargin
     }
 
     private var appsPopoverIsScrollable: Bool {
@@ -855,7 +891,7 @@ struct PopoverView: View {
                                 )
                             )
                         }
-                        .frame(height: 37)
+                        .frame(height: Self.ruleRowHeight - 1)
                         Divider().overlay(dividerColor)
                     }
                 }
