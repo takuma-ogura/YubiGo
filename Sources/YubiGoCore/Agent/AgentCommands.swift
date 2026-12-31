@@ -12,9 +12,9 @@ import Cocoa
         "help": "List commands and arguments.",
         "status": "Get bundle ID, Accessibility trust, active app and profile health.",
         "catalog": "List gesture, modifier and shortcut keys and example actions.",
-        "settings.get": "Read cursor, scrolling, Dock, login and language settings.",
+        "settings.get": "Read cursor, scrolling, Dock, login, language and gesture display settings.",
         "settings.set":
-            "Patch cursorSpeed (1...15), scrollSpeedV, scrollSpeedH (1...99.99), showInDock, launchAtLogin or language (system|english|japanese).",
+            "Patch cursorSpeed (1...15), scrollSpeedV, scrollSpeedH (1...99.99), showInDock, launchAtLogin, language (system|english|japanese), showGestures or gestureColor (orange|yellow|green|blue|purple|pink).",
         "rules.list": "List rules. Optional appBundleID, gesture, enabled.",
         "rules.get": "Read one rule by id (UUID).",
         "rules.add":
@@ -116,14 +116,16 @@ import Cocoa
             "cursorSpeed": state.cursorSpeed, "scrollSpeedV": state.scrollSpeedV,
             "scrollSpeedH": state.scrollSpeedH, "showInDock": state.showInDock,
             "language": state.language.rawValue, "launchAtLogin": LoginItemService.isEnabled,
+            "showGestures": state.showGestures, "gestureColor": state.gestureColor.rawValue,
         ]
     }
 
     private func setSettings(_ args: Object) throws -> Object {
         struct Patch: Decodable {
             let cursorSpeed, scrollSpeedV, scrollSpeedH: Double?
-            let showInDock, launchAtLogin: Bool?
+            let showInDock, launchAtLogin, showGestures: Bool?
             let language: AppLanguage?
+            let gestureColor: FingerGlowColor?
         }
         guard !args.isEmpty, !args.values.contains(where: { $0 is NSNull }) else {
             throw Failure("Provide at least one setting and no null values.")
@@ -150,6 +152,8 @@ import Cocoa
         if let value = patch.scrollSpeedH { state.scrollSpeedH = value }
         if let value = patch.showInDock { state.showInDock = value }
         if let value = patch.language { state.language = value }
+        if let value = patch.showGestures { state.showGestures = value }
+        if let value = patch.gestureColor { state.gestureColor = value }
         state.flushSpeedSettings()
         EventTapService.syncFromState(state)
         return settings

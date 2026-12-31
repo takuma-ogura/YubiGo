@@ -1368,6 +1368,7 @@ private func eventTapCallback(
                     activeModifiers: EventTapService.activeModifiers(for: event.flags))
             {
                 GestureActionExecutor.execute(rule.action)
+                MainActor.assumeIsolated { FingerGlow.shared.show(gesture, device: evidence.device) }
                 touchScrollFiredSessionID = evidence.sessionID
                 return nil
             }

@@ -26,6 +26,7 @@ ybgo rules.list '{"appBundleID":"com.google.Chrome","enabled":true}'
 
 `cursorSpeed` は 1〜15、`scrollSpeedV` と `scrollSpeedH` は 1〜99.99。
 `showInDock` と `launchAtLogin` は真偽値。ログイン項目は macOS の許可が必要な場合がある。
+`showGestures` は真偽値で、反応した操作をカーソルのそばに光で示す「ジェスチャーを表示」のオン・オフ。`gestureColor` は `orange`、`yellow`、`green`、`blue`、`purple`、`pink` のいずれか。
 `language` は `system`、`japanese`、`english` のいずれか。範囲外の値や未知の設定名があるときは変更しない。
 
 ## ルール

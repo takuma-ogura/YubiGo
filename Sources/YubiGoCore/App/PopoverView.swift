@@ -283,15 +283,14 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             settingsRow(strings.language) { languageToggle }
             Rectangle().fill(dividerColor).frame(height: 1)
-            settingsRow(strings.launchAtLogin) {
-                Toggle("", isOn: launchAtLoginBinding)
-                    .toggleStyle(.switch)
-                    .tint(controlTint)
-                    .labelsHidden()
-                    .controlSize(.mini)
+            settingsRow(strings.launchAtLogin) { settingsToggle(strings.launchAtLogin, isOn: launchAtLoginBinding) }
+            Rectangle().fill(dividerColor).frame(height: 1)
+            settingsRow(strings.showGestures) {
+                settingsToggle(strings.showGestures, isOn: showGesturesBinding)
+                glowColorPicker
             }
             Rectangle().fill(dividerColor).frame(height: 1)
-            settingsRow(strings.displayMode, height: 94) {
+            settingsRow(strings.displayMode, height: 84) {
                 HStack(spacing: 10) {
                     displayOption(showInDock: true)
                     displayOption(showInDock: false)
@@ -308,6 +307,41 @@ struct PopoverView: View {
         }
         .padding(.horizontal, Self.horizontalPadding)
         .padding(.top, 1)
+    }
+
+    private func settingsToggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(title, isOn: isOn)
+            .toggleStyle(.switch)
+            .tint(controlTint)
+            .labelsHidden()
+            .controlSize(.mini)
+    }
+
+    private var glowColorPicker: some View {
+        HStack(spacing: 0) {
+            ForEach(FingerGlowColor.allCases, id: \.self) { color in
+                let selected = state.gestureColor == color
+                Button {
+                    state.gestureColor = color
+                    FingerGlow.shared.preview()
+                } label: {
+                    Circle()
+                        .fill(Color(red: color.rgb.x, green: color.rgb.y, blue: color.rgb.z))
+                        .frame(width: 13, height: 13)
+                        .overlay { Circle().strokeBorder(textPrimary, lineWidth: 1.5).padding(-3.5).opacity(selected ? 1 : 0) }
+                        .frame(width: 25, height: 25)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help(strings.colorName(color))
+                .accessibilityLabel(strings.colorName(color))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .disabled(!state.showGestures)
+        .opacity(state.showGestures ? 1 : 0.3)
+        .animation(fade, value: state.showGestures)
     }
 
     private func displayOption(showInDock: Bool) -> some View {
@@ -389,8 +423,18 @@ struct PopoverView: View {
         )
     }
 
+    private var showGesturesBinding: Binding<Bool> {
+        Binding(
+            get: { state.showGestures },
+            set: {
+                state.showGestures = $0
+                if $0 { FingerGlow.shared.preview() }
+            }
+        )
+    }
+
     private func settingsRow<Content: View>(
-        _ label: String, height: CGFloat = 38, @ViewBuilder content: () -> Content
+        _ label: String, height: CGFloat = 31, @ViewBuilder content: () -> Content
     ) -> some View {
         HStack(spacing: 12) {
             sectionLabel(label).frame(width: 180, alignment: .leading)

@@ -25,11 +25,22 @@ public struct AppStrings: Sendable {
     public var cursorSpeed: String { isJapanese ? "カーソル速度" : "CURSOR SPEED" }
     public var scrollSpeed: String { isJapanese ? "スクロール速度" : "SCROLL SPEED" }
     public var language: String { isJapanese ? "言語" : "LANGUAGE" }
+    var showGestures: String { isJapanese ? "ジェスチャーを表示" : "Show Gestures" }
+    func colorName(_ color: FingerGlowColor) -> String {
+        switch color {
+        case .orange: isJapanese ? "オレンジ" : "Orange"
+        case .yellow: isJapanese ? "イエロー" : "Yellow"
+        case .green: isJapanese ? "グリーン" : "Green"
+        case .blue: isJapanese ? "ブルー" : "Blue"
+        case .purple: isJapanese ? "パープル" : "Purple"
+        case .pink: isJapanese ? "ピンク" : "Pink"
+        }
+    }
     var displayMode: String { isJapanese ? "表示モード" : "Display Mode" }
 
     func displayOption(showInDock: Bool) -> String {
-        if showInDock { return isJapanese ? "通常アプリ" : "Standard" }
-        return isJapanese ? "ランチャー" : "Launcher"
+        if showInDock { return isJapanese ? "アプリとして表示" : "Standard" }
+        return isJapanese ? "ランチャーにのみ表示" : "Launcher"
     }
 
     func displayHint(showInDock: Bool) -> String {

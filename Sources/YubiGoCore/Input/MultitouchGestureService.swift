@@ -216,6 +216,7 @@ struct MultitouchDeviceClassifier {
             updateScrollEvidence(frame: frame, frontmostBundleID: frontmostBundleID, deviceID: deviceID)
         }
         remember(frame)
+        FingerGlow.shared.follow(frame)
         let frontmost = frontmostBundleID
         guard let match = matchedRule(for: frame.forGestureRecognition, frontmostBundleID: frontmost, deviceID: deviceID) else { return }
         let gesture = match.gesture
@@ -242,6 +243,7 @@ struct MultitouchDeviceClassifier {
             EventTapService.log("Gesture trace source=multitouch gesture=\(gesture.rawValue) frames=[\(recentTouchTrace())]")
         }
         GestureActionExecutor.execute(rule.action)
+        FingerGlow.shared.show(gesture, device: frame.device)
     }
 
     @MainActor

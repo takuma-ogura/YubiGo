@@ -15,6 +15,8 @@ public final class AppState {
     static let bttImporterVersionKey = "bttImporterVersion.v1"
     static let legacyTapRepairFlag = "repairedLegacyBTTTaps.v1"
     static let gestureProfileBackupKey = "gestureProfile.backup.v1"
+    static let showGesturesKey = "showGestures"
+    static let gestureColorKey = "gestureColor"
     static let languageKey = "language.v1"
 
     public var cursorSpeed: Double {
@@ -58,6 +60,25 @@ public final class AppState {
         }
     }
 
+    /// ジェスチャーが反応したとき、使った指をカーソルのそばで光らせる
+    public var showGestures: Bool {
+        get { _showGestures }
+        set {
+            _showGestures = newValue
+            defaults.set(newValue, forKey: Self.showGesturesKey)
+            FingerGlow.shared.isEnabled = newValue
+        }
+    }
+
+    public var gestureColor: FingerGlowColor {
+        get { _gestureColor }
+        set {
+            _gestureColor = newValue
+            defaults.set(newValue.rawValue, forKey: Self.gestureColorKey)
+            FingerGlow.shared.color = newValue
+        }
+    }
+
     public var gestureProfile: GestureProfile {
         get { _gestureProfile }
         set { _ = updateGestureProfile(newValue) }
@@ -68,6 +89,8 @@ public final class AppState {
     private var _scrollSpeedH: Double = 1.00
     private var _showInDock: Bool = true
     private var _language: AppLanguage = .system
+    private var _showGestures = true
+    private var _gestureColor = FingerGlowColor.orange
     private var _gestureProfile: GestureProfile = .defaultBTTProfile
     private var hasStoredGestureProfile = false
     private(set) var profileLoadFailed = false
@@ -106,6 +129,14 @@ public final class AppState {
         if let v = defaults.string(forKey: Self.languageKey), let language = AppLanguage(rawValue: v) {
             _language = language
         }
+        if let v = defaults.object(forKey: Self.showGesturesKey) as? Bool {
+            _showGestures = v
+        }
+        if let v = defaults.string(forKey: Self.gestureColorKey), let color = FingerGlowColor(rawValue: v) {
+            _gestureColor = color
+        }
+        FingerGlow.shared.isEnabled = _showGestures
+        FingerGlow.shared.color = _gestureColor
         hasStoredGestureProfile = defaults.data(forKey: Self.gestureProfileKey) != nil
         do {
             _gestureProfile = try gestureStore.load()

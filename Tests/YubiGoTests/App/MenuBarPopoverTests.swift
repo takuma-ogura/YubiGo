@@ -17,7 +17,7 @@ import Testing
             #expect(image.height <= 218)
             let pixels = NSBitmapImageRep(cgImage: image)
             // The left column contains just the centered label in either mode.
-            for y in [94..<111, 142..<161] {
+            for y in [107..<124, 155..<174] {
                 #expect(y.allSatisfy { row in
                     (28..<208).allSatisfy { pixels.colorAt(x: $0, y: row)?.alphaComponent == 0 }
                 })
@@ -28,8 +28,8 @@ import Testing
                 return color.alphaComponent > 0.9 && color.redComponent > color.greenComponent
                     && color.greenComponent > color.blueComponent
             }
-            #expect(try orange(220, 127) == visible)
-            #expect(try orange(361, 127) != visible)
+            #expect(try orange(220, 140) == visible)
+            #expect(try orange(361, 140) != visible)
             #expect(try orange(232, 198))
         }
     }
