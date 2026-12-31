@@ -241,31 +241,6 @@ import Testing
                 frontmostBundleID: "com.apple.Safari")?.action == .keyboardShortcut([.keyW]))
     }
 
-    @Test func defaultProfileContainsCurrentBTTStyleRules() {
-        let profile = GestureProfile.defaultBTTProfile
-        let global = profile.rules.filter { $0.appBundleID == "BT.G" }
-        #expect(global.allSatisfy { $0.touchDevice == .trackpad })
-        #expect(Set(global.map(\.gesture)) == [
-            .threeFingerSwipeLeft, .threeFingerSwipeRight, .threeFingerSwipeUp, .threeFingerSwipeDown, .threeFingerTap,
-        ])
-
-        #expect(profile.rules.contains {
-            $0.appBundleID == "com.google.Chrome" &&
-            $0.gesture == .tipTapRight &&
-            $0.action == .keyboardShortcut([.control, .tab])
-        })
-        #expect(profile.rules.contains {
-            $0.appBundleID == "com.google.Chrome" &&
-            $0.gesture == .tipTapLeft &&
-            $0.action == .keyboardShortcut([.control, .shift, .tab])
-        })
-        #expect(profile.rules.contains {
-            $0.appBundleID == "BT.G" &&
-            $0.gesture == .threeFingerSwipeLeft &&
-            $0.action == .keyboardShortcut([.control, .shift, .leftArrow])
-        })
-    }
-
     @Test func doesNotUseGlobalFallbackForMetalBundles() {
         let profile = GestureProfile(rules: [
             GestureRule(appName: "Global", appBundleID: "BT.G",

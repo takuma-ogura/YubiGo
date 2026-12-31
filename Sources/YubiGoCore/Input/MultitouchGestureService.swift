@@ -50,9 +50,9 @@ private typealias MTCallback = @convention(c) (
     UnsafeMutableRawPointer?
 ) -> Void
 
-nonisolated(unsafe) var currentGestureProfile = GestureProfile.defaultBTTProfile
-nonisolated(unsafe) var currentProfileHasNotchPointerRules = GestureProfile.defaultBTTProfile.hasNotchPointerRules
-nonisolated(unsafe) var currentProfileHasScreenPointerRules = GestureProfile.defaultBTTProfile.hasScreenPointerRules
+nonisolated(unsafe) var currentGestureProfile = GestureProfile()
+nonisolated(unsafe) var currentProfileHasNotchPointerRules = false
+nonisolated(unsafe) var currentProfileHasScreenPointerRules = false
 nonisolated(unsafe) var currentProfileHasPointerMoveRules =
     currentProfileHasNotchPointerRules || currentProfileHasScreenPointerRules
 nonisolated(unsafe) var currentProfileHasTouchScrollRules = false

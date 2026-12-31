@@ -14,10 +14,10 @@ English | [日本語](README.ja.md)
 
 ## Features
 
-- **Custom gestures**: Assign keyboard shortcuts to taps, swipes, corner clicks, and more, per app or across all apps. Global three-finger swipes and a three-finger tap are included by default.
-- **TipTap**: Rest one finger on the trackpad and tap to its left or right to run a shortcut. It won't trigger while you type or rest your palm on the trackpad. Chrome tab switching works out of the box.
+- **Custom gestures**: Assign keyboard shortcuts to taps, swipes, corner clicks, and more, per app or across all apps.
+- **TipTap**: Rest one finger on the trackpad and tap to its left or right to run a shortcut. It won't trigger while you type or rest your palm on the trackpad.
 - **Cursor and scroll speed**: Adjust trackpad cursor speed from 1× to 15× (default 1.8×; 1× is standard macOS speed). Scroll speed applies to both trackpads and mice.
-- **BetterTouchTool migration**: Compatible BetterTouchTool gestures are imported automatically on first launch, skipping YubiGo!'s presets. See the [migration guide](docs/btt-migration.md) (in Japanese).
+- **BetterTouchTool migration**: Compatible BetterTouchTool gestures are imported automatically on first launch. See the [migration guide](docs/btt-migration.md) (in Japanese).
 
 <div align="center">
 <picture>
@@ -38,6 +38,7 @@ bash scripts/bundle.sh && open -R '.build/release/YubiGo!.app'
 
 1. Move **YubiGo!** to Applications and open it.
 2. Allow YubiGo! in **System Settings → Privacy & Security → Accessibility**. This is needed to read input and send shortcuts. Nothing you type is saved or sent. YubiGo! makes no network requests and collects no telemetry.
+3. Open **Gestures** from the menu bar glove icon and click **ADD RULE** to assign a shortcut.
 
 ### Uninstall
 

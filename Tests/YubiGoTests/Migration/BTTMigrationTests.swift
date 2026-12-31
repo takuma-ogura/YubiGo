@@ -397,7 +397,11 @@ import Testing
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let state = AppState(defaults: defaults)
-        let original = state.gestureProfile
+        let original = GestureProfile(rules: [
+            GestureRule(appName: "Chrome", appBundleID: "com.google.Chrome",
+                        gesture: .tipTapRight, action: .keyboardShortcut([.control, .tab])),
+        ])
+        state.gestureProfile = original
         var changes: [GestureProfile] = []
         state.onGestureProfileChange = { previous in
             changes.append(previous)

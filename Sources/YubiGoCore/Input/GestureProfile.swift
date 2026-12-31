@@ -1600,20 +1600,6 @@ public struct GestureProfile: Codable, Hashable, Sendable {
             .filter { $0.matches(bundleID: frontmostBundleID, activeModifiers: activeModifiers) }
             .map(\.modifier))
     }
-
-    public static let defaultBTTProfile = GestureProfile(rules: [
-        .init(appName: "Google Chrome", appBundleID: "com.google.Chrome", gesture: .tipTapRight, action: .keyboardShortcut([.control, .tab])),
-        .init(appName: "Google Chrome", appBundleID: "com.google.Chrome", gesture: .tipTapLeft, action: .keyboardShortcut([.control, .shift, .tab])),
-        .init(appName: "Google Chrome", appBundleID: "com.google.Chrome", gesture: .threeFingerSwipeDown, action: .keyboardShortcut([.control, .shift, .tab])),
-        .init(appName: "Google Chrome", appBundleID: "com.google.Chrome", gesture: .threeFingerSwipeLeft, action: .keyboardShortcut([.control, .tab])),
-        .init(appName: "Google Chrome", appBundleID: "com.google.Chrome", gesture: .tipTapMiddle, action: .keyboardShortcut([.command, .keyR])),
-        .init(appName: "Google Chrome", appBundleID: "com.google.Chrome", gesture: .threeFingerTap, action: .keyboardShortcut([.shift, .command, .keyB])),
-        .init(appName: "Global", appBundleID: "BT.G", gesture: .threeFingerSwipeLeft, action: .keyboardShortcut([.control, .shift, .leftArrow]), touchDevice: .trackpad),
-        .init(appName: "Global", appBundleID: "BT.G", gesture: .threeFingerSwipeRight, action: .keyboardShortcut([.control, .shift, .rightArrow]), touchDevice: .trackpad),
-        .init(appName: "Global", appBundleID: "BT.G", gesture: .threeFingerSwipeDown, action: .keyboardShortcut([.control, .shift, .downArrow]), touchDevice: .trackpad),
-        .init(appName: "Global", appBundleID: "BT.G", gesture: .threeFingerSwipeUp, action: .keyboardShortcut([.control, .shift, .upArrow]), touchDevice: .trackpad),
-        .init(appName: "Global", appBundleID: "BT.G", gesture: .threeFingerTap, action: .keyboardShortcut([.option, .return]), touchDevice: .trackpad),
-    ])
 }
 
 public struct GestureProfileStore {
@@ -1641,7 +1627,7 @@ public struct GestureProfileStore {
     }
 
     public func load() throws -> GestureProfile {
-        guard let data = defaults.data(forKey: profileKey) else { return .defaultBTTProfile }
+        guard let data = defaults.data(forKey: profileKey) else { return GestureProfile() }
         return try JSONDecoder().decode(GestureProfile.self, from: data)
     }
 

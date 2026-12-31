@@ -91,7 +91,7 @@ public final class AppState {
     private var _language: AppLanguage = .system
     private var _showGestures = true
     private var _gestureColor = FingerGlowColor.orange
-    private var _gestureProfile: GestureProfile = .defaultBTTProfile
+    private var _gestureProfile = GestureProfile()
     private var hasStoredGestureProfile = false
     private(set) var profileLoadFailed = false
     @ObservationIgnored public var onGestureProfileChange: ((GestureProfile) -> Void)?
@@ -142,7 +142,7 @@ public final class AppState {
             _gestureProfile = try gestureStore.load()
         } catch {
             profileLoadFailed = hasStoredGestureProfile
-            _gestureProfile = .defaultBTTProfile
+            _gestureProfile = GestureProfile()
             EventTapService.log("Gesture profile load failed; preserving stored data")
         }
         MultitouchGestureService.updateProfile(_gestureProfile)

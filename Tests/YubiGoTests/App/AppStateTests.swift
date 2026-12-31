@@ -37,7 +37,7 @@ import Testing
         #expect(state.cursorSpeed == 1.80)
         #expect(state.scrollSpeedV == 1.00)
         #expect(state.scrollSpeedH == 1.00)
-        #expect(state.gestureProfile == .defaultBTTProfile)
+        #expect(state.gestureProfile == GestureProfile())
         #expect(state.language == .system)
     }
 
@@ -201,7 +201,7 @@ import Testing
         state.importBTTGesturesIfNeeded()
 
         #expect(UserDefaults.standard.data(forKey: AppState.gestureProfileKey) == Data("broken".utf8))
-        #expect(state.gestureProfile == .defaultBTTProfile)
+        #expect(state.gestureProfile == GestureProfile())
     }
 
     @Test func backsUpUndecodableProfileBeforeFirstEdit() throws {
