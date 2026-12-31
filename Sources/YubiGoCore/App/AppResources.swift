@@ -2,7 +2,9 @@ import Cocoa
 
 public enum AppResources {
     static var menuBarIcon: NSImage? {
-        guard let url = Bundle.module.url(forResource: "MenuBarIcon", withExtension: "svg"),
+        // アプリ本体に入れた画像を先に使う。Bundle.module はビルドした場所を参照し、そこが消えると落ちることがある。
+        guard let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "svg")
+            ?? Bundle.module.url(forResource: "MenuBarIcon", withExtension: "svg"),
               let icon = NSImage(contentsOf: url) else { return nil }
         icon.isTemplate = true
         return icon

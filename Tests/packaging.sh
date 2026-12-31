@@ -70,8 +70,9 @@ done
 # Verify a release binary when one is provided.
 if [[ -n "${1:-}" ]]; then
     test -x "$1"
-    resources="$(dirname "$1")/../Resources/YubiGo_YubiGoCore.bundle/Contents/Info.plist"
-    [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$resources")" == "$PRODUCT_BUNDLE_ID.resources" ]] || exit 1
+    for icon in YubiGo.icns MenuBarIcon.svg; do
+        test -s "$(dirname "$1")/../Resources/$icon"
+    done
     if LC_ALL=C grep -aFq '/Users/' "$1"; then
         echo "Local path found in release executable" >&2
         exit 1

@@ -38,12 +38,7 @@ cd "$PROJECT_DIR"
 swift build -c "$CONFIGURATION"
 
 BINARY_PATH="$BUILD_DIR/$BINARY_NAME"
-RESOURCE_BUNDLE="$BUILD_DIR/YubiGo_YubiGoCore.bundle"
 [[ -f "$BINARY_PATH" ]] || fail "ビルド成果物が見つかりません: $BINARY_PATH"
-[[ -d "$RESOURCE_BUNDLE" ]] || fail "SPMリソースバンドルが見つかりません: $RESOURCE_BUNDLE"
-for icon in AppIcon MenuBarIcon; do
-    [[ -f "$RESOURCE_BUNDLE/Contents/Resources/$icon.svg" ]] || fail "SPMリソースバンドルに $icon.svg がありません。"
-done
 
 STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/metal-bundle.XXXXXX")"
 preserve_staging=0
@@ -84,16 +79,11 @@ plutil -lint "$CONTENTS_DIR/Info.plist" >/dev/null
 
 # アイコンをコピー
 cp "$PROJECT_DIR/Resources/YubiGo.icns" "$RESOURCES_DIR/YubiGo.icns"
+cp "$PROJECT_DIR/Sources/YubiGoCore/Resources/MenuBarIcon.svg" "$RESOURCES_DIR/MenuBarIcon.svg"
 
 # 署名前に CLI スクリプトをアプリのリソースとして同梱する。
 mkdir -p "$RESOURCES_DIR/bin"
 install -m 755 "$SCRIPT_DIR/ybgo" "$RESOURCES_DIR/bin/ybgo"
-
-# SPM リソースバンドルをコピー
-cp -R "$RESOURCE_BUNDLE" "$RESOURCES_DIR/"
-# SwiftPM はチェックアウト先のディレクトリ名からリソースの識別子を生成する。
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID.resources" \
-    "$RESOURCES_DIR/${RESOURCE_BUNDLE##*/}/Contents/Info.plist"
 
 # コード署名
 if [ "$SIGN_IDENTITY" = "-" ]; then
