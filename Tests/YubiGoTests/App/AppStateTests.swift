@@ -71,6 +71,20 @@ import Testing
         #expect(restored.scrollSpeedH == 2.00)
     }
 
+    @Test func persistsGestureDisplayAndIgnoresUnknownColor() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let state = AppState(defaults: defaults)
+        #expect(state.showGestures && state.gestureColor == .orange)
+        state.showGestures = false
+        state.gestureColor = .purple
+        let restored = AppState(defaults: defaults)
+        #expect(!restored.showGestures && restored.gestureColor == .purple)
+        defaults.set("gold", forKey: AppState.gestureColorKey)
+        #expect(AppState(defaults: defaults).gestureColor == .orange)
+    }
+
     @Test func persistsLanguage() {
         let state = AppState()
         state.language = .english

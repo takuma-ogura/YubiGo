@@ -38,6 +38,11 @@ import Testing
         let settings = try send(engine, "settings.get")["result"] as? Object
         #expect(settings?["showInDock"] as? Bool == true)
         #expect(defaults.double(forKey: AppState.cursorSpeedKey) == 3)
+        _ = try send(engine, "settings.set", ["showGestures": false, "gestureColor": "gold"], ok: false)
+        #expect(state.showGestures)
+        let display = try #require(send(engine, "settings.set", ["showGestures": false, "gestureColor": "blue"])["result"] as? Object)
+        #expect(display["showGestures"] as? Bool == false)
+        #expect(display["gestureColor"] as? String == "blue")
     }
     private func withProfile(_ body: (AppState, UserDefaults) throws -> Void) throws {
         let suite = "AgentCommandsTests.\(UUID())"

@@ -75,4 +75,14 @@ import Testing
         #expect(english.saveFailed == "Could not save settings")
         #expect(english.importSummary(added: 1, retained: 2, skipped: 3) == "BTT import\nAdded: 1\nKept: 2\nSkipped: 3")
     }
+
+    @Test func namesGestureDisplayAndEveryColorInBothLanguages() {
+        let japanese = AppStrings(language: .japanese)
+        let english = AppStrings(language: .english)
+
+        #expect(japanese.showGestures == "ジェスチャーを表示")
+        #expect(english.showGestures == "Show Gestures")
+        #expect(FingerGlowColor.allCases.map(japanese.colorName) == ["オレンジ", "イエロー", "グリーン", "ブルー", "パープル", "ピンク"])
+        #expect(FingerGlowColor.allCases.map(english.colorName) == ["Orange", "Yellow", "Green", "Blue", "Purple", "Pink"])
+    }
 }
