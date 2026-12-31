@@ -8,7 +8,7 @@
 
 Free, open-source trackpad gestures for Mac.
 
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-f05d32) ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-f05d32) [![MIT License](https://img.shields.io/badge/license-MIT-f05d32)](LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-f05d32) ![Swift 6](https://img.shields.io/badge/Swift-6-f05d32) [![MIT License](https://img.shields.io/badge/license-MIT-f05d32)](LICENSE)
 
 <img src="docs/images/demo.webp" width="880" alt="Illustrated demo with mock apps: resting one finger and tapping beside it moves between browser tabs, a three-finger tap switches apps, and tapping beside a resting finger skips songs">
 
@@ -37,7 +37,7 @@ Free, open-source trackpad gestures for Mac.
 
 ## Install
 
-You need macOS 14 or later and Xcode. Tested on Apple silicon with Xcode 27.3.
+You need macOS 14 or later and Xcode 27.3 or later. The Command Line Tools alone are not enough. Tested on Apple silicon.
 
 ```sh
 git clone https://github.com/takuma-ogura/YubiGo.git
