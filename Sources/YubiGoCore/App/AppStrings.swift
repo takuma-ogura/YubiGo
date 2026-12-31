@@ -28,8 +28,8 @@ public struct AppStrings: Sendable {
     var displayMode: String { isJapanese ? "表示モード" : "Display Mode" }
 
     func displayOption(showInDock: Bool) -> String {
-        if showInDock { return isJapanese ? "通常アプリ" : "Standard" }
-        return isJapanese ? "ランチャー" : "Launcher"
+        if showInDock { return isJapanese ? "アプリとして表示" : "Standard" }
+        return isJapanese ? "ランチャーにのみ表示" : "Launcher"
     }
 
     func displayHint(showInDock: Bool) -> String {
