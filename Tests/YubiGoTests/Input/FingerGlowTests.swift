@@ -294,6 +294,42 @@ import Testing
         #expect(panel.collectionBehavior.contains([.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary]))
     }
 
+    /// 見本を光らせて、そのパネルと表示面を返す
+    private func lit(_ glow: FingerGlow) throws -> (panel: NSPanel, view: FingerGlowView) {
+        _ = NSApplication.shared
+        glow.preview()
+        let panel = try #require(glow.panel)
+        return (panel, try #require(panel.contentView as? FingerGlowView))
+    }
+
+    @Test func aLitPanelContinuesAndIsReleasedOnceTheLightGoesOut() throws {
+        let glow = FingerGlow()
+        defer { glow.isEnabled = false }
+        let first = try lit(glow)
+        #expect(try lit(glow).panel === first.panel)
+        for _ in 0..<240 where glow.panel != nil { first.view.advance(by: 1.0 / 120) }
+        #expect(glow.panel == nil && !first.panel.isVisible && first.view.link == nil)
+        #expect(try lit(glow).panel !== first.panel)
+    }
+
+    @Test func turningGesturesOffStopsTheLightAtOnce() throws {
+        let glow = FingerGlow()
+        let first = try lit(glow)
+        glow.isEnabled = false
+        #expect(glow.panel == nil && !first.panel.isVisible && first.view.link == nil)
+        glow.preview()
+        #expect(glow.panel == nil)
+    }
+
+    @Test func aPanelThatIsNoLongerShowingIsStoppedAndReplaced() throws {
+        let glow = FingerGlow()
+        defer { glow.isEnabled = false }
+        let first = try lit(glow)
+        first.panel.orderOut(nil)
+        #expect(try lit(glow).panel !== first.panel)
+        #expect(first.view.link == nil)
+    }
+
     private func brightest(_ view: NSView, near point: CGPoint) throws -> NSColor {
         let size = GlowLayout.canvas
         let rep = try #require(NSBitmapImageRep(

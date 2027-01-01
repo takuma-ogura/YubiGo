@@ -227,13 +227,18 @@ struct GlowLayout: Equatable {
     public static let shared = FingerGlow()
 
     var isEnabled = true {
-        didSet { if !isEnabled { trackers.removeAll() } }
+        didSet {
+            guard !isEnabled else { return }
+            trackers.removeAll()
+            dismiss()
+        }
     }
     var color = FingerGlowColor.orange
     private var trackers = [TouchDeviceKind: FingerTracker]()
-    private lazy var panel = Self.makePanel()
+    /// 光っている間だけ持つ
+    private(set) var panel: NSPanel?
 
-    private init() {}
+    init() {}
 
     func follow(_ frame: TouchFrame) {
         guard isEnabled else { return }
@@ -243,17 +248,31 @@ struct GlowLayout: Equatable {
     func show(_ gesture: GestureKind, device: TouchDeviceKind) {
         guard isEnabled else { return }
         let cursor = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(cursor, $0.frame, false) }) ?? NSScreen.main,
-              let view = panel.contentView as? FingerGlowView else { return }
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(cursor, $0.frame, false) }) ?? NSScreen.main else { return }
         let layout = GlowLayout(fingers: trackers[device]?.fingers(for: gesture) ?? [], gesture: gesture, device: device,
                                 cursor: cursor, screen: screen.frame)
         guard !layout.fingers.isEmpty else { return }
+        // 光っている間は同じパネルで動きをつなぐ。いまの Space に出ていないパネルは使わない
+        if let panel, !(panel.isVisible && panel.isOnActiveSpace) { dismiss() }
+        let panel = self.panel ?? Self.makePanel()
+        self.panel = panel
+        guard let view = panel.contentView as? FingerGlowView else { return }
+        view.onFinish = { [weak self, weak panel] in
+            if self?.panel === panel { self?.panel = nil }
+        }
         let previous = panel.frame.origin
         panel.setFrameOrigin(layout.origin)
         panel.orderFrontRegardless()
         view.play(layout, color: color, doubled: gesture.isNamed("DoubleTap"),
                   reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                   shift: CGVector(dx: previous.x - layout.origin.x, dy: previous.y - layout.origin.y))
+    }
+
+    /// 光を止めてパネルを捨てる。隠して使い回したパネルが、フルスクリーンの Space に
+    /// 出ないことがあったため、次に光らせるときは作り直す
+    private func dismiss() {
+        (panel?.contentView as? FingerGlowView)?.stop()
+        panel = nil
     }
 
     /// 設定画面で、選んだ色と動きを確かめるための見本

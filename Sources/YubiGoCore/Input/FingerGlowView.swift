@@ -120,8 +120,10 @@ final class FingerGlowView: NSView {
     private var motion = GlowMotion()
     private var pad: CGSize?
     private var color = FingerGlowColor.orange
-    private var link: CADisplayLink?
+    private(set) var link: CADisplayLink?
     private var lastTick: CFTimeInterval?
+    /// 光が消えきったときに呼ぶ
+    var onFinish: (() -> Void)?
 
     func play(_ layout: GlowLayout, color: FingerGlowColor, doubled: Bool, reduceMotion: Bool, shift: CGVector) {
         self.color = color
@@ -134,17 +136,23 @@ final class FingerGlowView: NSView {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        advance(by: min(link.timestamp - (lastTick ?? link.timestamp - link.duration), 0.048))
+        let dt = min(link.timestamp - (lastTick ?? link.timestamp - link.duration), 0.048)
         lastTick = link.timestamp
-        guard !motion.isVisible else { return }
-        link.invalidate()
-        self.link = nil
-        window?.orderOut(nil)
+        advance(by: dt)
     }
 
     func advance(by dt: Double) {
         motion.step(dt)
         needsDisplay = true
+        guard !motion.isVisible else { return }
+        stop()
+        onFinish?()
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        window?.orderOut(nil)
     }
 
     override func draw(_ dirtyRect: NSRect) {
