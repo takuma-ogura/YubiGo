@@ -467,4 +467,104 @@ import Testing
         clickedPress.trackpadButtonPressed = true
         #expect(clicked.update(clickedPress) == .cornerClickBottomRight)
     }
+
+    /// Rex と同じく、1本固定の TipTap だけを設定したアプリ。
+    private func oneFingerTipTapRecognizer(adding gestures: [GestureKind] = []) -> GestureRecognizer {
+        recognizer(for: [.tipTapLeft, .tipTapRight] + gestures)
+    }
+
+    private func recognizer(for gestures: [GestureKind]) -> GestureRecognizer {
+        let rules = gestures.map {
+            GestureRule(appName: "Rex", appBundleID: "com.superlogical.rex", gesture: $0,
+                        action: .keyboardShortcut($0 == .tipTapLeft ? [.control, .shift, .tab] : [.control, .tab]))
+        }
+        return GestureRecognizer(configuration: GestureProfile(rules: rules).recognitionConfiguration)
+    }
+
+    /// 8ms 周期で、固定指（ID 1）と追加の指を指定した時間だけ流し、最後に全指を離す。
+    private func contactFrames(_ phases: [(milliseconds: Int, tapID: Int?)], from start: Double = 0,
+                               pressure: Double) -> [TouchFrame] {
+        let contacts = phases.flatMap { phase in
+            let tap = phase.tapID.map { [TouchPoint(id: $0, x: 0.6, y: 0.5, pressure: pressure)] } ?? []
+            return Array(repeating: [TouchPoint(id: 1, x: 0.4, y: 0.5, pressure: pressure)] + tap, count: phase.milliseconds / 8)
+        }
+        return (contacts + [[]]).enumerated().map { TouchFrame(time: start + Double($0.offset) * 0.008, touches: $0.element) }
+    }
+
+    @Test(arguments: [0.3, 0.6], [56, 80])
+    func remainingFingerBecomesAnchorAfterSimultaneousLanding(pressure: Double, gap: Int) {
+        var recognizer = oneFingerTipTapRecognizer()
+        // 同時に置いた1回目は選ばず、1本残して足した2回目だけを認める。
+        let frames = contactFrames([(56, 2), (gap, nil), (56, 3), (80, nil)], pressure: pressure)
+        #expect(recognizedTipTaps(frames, with: &recognizer) == [.tipTapRight])
+    }
+
+    @Test(arguments: [0.3, 0.6])
+    func remainingFingerBecomesAnchorAfterSlowTap(pressure: Double) {
+        var recognizer = oneFingerTipTapRecognizer()
+        let frames = contactFrames([(80, nil), (400, 2), (80, nil), (56, 3), (80, nil)], pressure: pressure)
+        #expect(recognizedTipTaps(frames, with: &recognizer) == [.tipTapRight])
+    }
+
+    @Test(arguments: [8, 24, 40])
+    func bounceAfterTwoFingerContactIsNotATipTap(gap: Int) {
+        var recognizer = oneFingerTipTapRecognizer()
+        let frames = contactFrames([(600, 2), (gap, nil), (16, 3), (16, nil)], pressure: 0.3)
+        #expect(recognizedTipTaps(frames, with: &recognizer).isEmpty)
+    }
+
+    @Test func typingBlocksRemainingFingerUntilLift() {
+        var recognizer = oneFingerTipTapRecognizer()
+        let phases: [(milliseconds: Int, tapID: Int?)] = [(56, 2), (80, nil), (56, 3), (80, nil)]
+        var frames = contactFrames(phases, pressure: 0.3)
+        frames[0].typingActive = true
+        #expect(recognizedTipTaps(frames, with: &recognizer).isEmpty)
+        #expect(recognizedTipTaps(contactFrames(phases, from: 1, pressure: 0.3), with: &recognizer) == [.tipTapRight])
+    }
+
+    @Test(arguments: [0.3, 0.6])
+    func liftingRemainingFingerIsNotATapOrClick(pressure: Double) {
+        // 再タップが成功した場合と、動いて失敗した場合の両方で、残した指を離す。
+        for drift in [0.0, 0.2] {
+            var recognizer = oneFingerTipTapRecognizer(adding: [.oneFingerTap, .cornerClickBottomRight])
+            var frames = contactFrames([(56, 2), (80, nil), (56, 3), (40, nil)], pressure: pressure)
+            for index in frames.indices {
+                // 右下で離し、単独の指ならタップやコーナークリックになる条件にする。
+                for touch in frames[index].touches.indices {
+                    frames[index].touches[touch].x += 0.35
+                    frames[index].touches[touch].y = 0.9
+                }
+                frames[index].trackpadButtonPressed = index > 24
+                if index > 20, frames[index].touches.count == 2 { frames[index].touches[1].y -= drift }
+            }
+            let gestures = frames.compactMap { recognizer.update($0) }
+            #expect(gestures.filter { $0 == .tipTapRight }.count == (drift == 0 ? 1 : 0))
+            #expect(!gestures.contains { $0.rawValue.hasPrefix("oneFinger") || $0.rawValue.hasPrefix("cornerClick") })
+        }
+    }
+
+    @Test func boundTwoFingerClickStillFiresWithOneFingerTipTap() {
+        for bound in [true, false] {
+            var recognizer = oneFingerTipTapRecognizer(adding: bound ? [.twoFingerClick] : [])
+            let gestures = contactFrames([(56, 2)], pressure: 0.6).compactMap { recognizer.update($0) }
+            // 両指が同じ強さのクリックは、matchingRule が twoFingerClick のルールへ対応づける。
+            #expect(gestures.filter { $0 == .twoFingerClickBothFingersSame }.count == (bound ? 1 : 0))
+        }
+    }
+
+    @Test func boundTwoFingerClickKeepsSessionUntilLift() {
+        var recognizer = oneFingerTipTapRecognizer(adding: [.twoFingerClick])
+        let frames = contactFrames([(56, 2), (80, nil), (56, 3), (80, nil)], pressure: 0.6)
+        let gestures = frames.compactMap { recognizer.update($0) }
+        #expect(!gestures.contains(.tipTapRight))
+        #expect(gestures.last == .releaseLastFingerAfterTwoFingers)
+    }
+
+    @Test(arguments: [[], [GestureKind.tipTapLeftTwoFinger]])
+    func remainingFingerKeepsTwoFingerGestureWithoutOneFingerTipTap(tipTaps: [GestureKind]) {
+        // 1本固定の TipTap がなければ数え直さず、握り直した2本指の操作を残す。
+        var recognizer = recognizer(for: [.twoFingerLongTouch] + tipTaps)
+        let frames = contactFrames([(56, 2), (64, nil), (800, 3)], pressure: 0.3)
+        #expect(frames.compactMap { recognizer.update($0) }.contains(.twoFingerLongTouch))
+    }
 }

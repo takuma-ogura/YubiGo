@@ -61,6 +61,7 @@ public struct GestureRecognizer: Sendable {
     private static let tipTapRapidSequenceWindow: TimeInterval = 0.35
     private static let tipTapRapidPeakWindow: TimeInterval = 0.04
     private static let tipTapRapidMovementTolerance = 0.015
+    private static let tipTapRegripInterval: TimeInterval = 0.048
     private static let tipTapOneFingerSideGap = 0.04
     private static let tipTapSideGap = 0.02
     private static let pressureClickThreshold = 0.50
@@ -131,6 +132,7 @@ public struct GestureRecognizer: Sendable {
     private var tipTapPeak: TouchFrame?
     private var lastSingleFingerAnchor: TouchFrame?
     private var lastTwoFingerAnchor: TouchFrame?
+    private var remainingFinger: (since: TimeInterval, frame: TouchFrame)?
     private var tipTapPeakInvalid = false
     private var tipTapAwaitingContact = false
     private var tipTapContactIDs = Set<Int>()
@@ -220,6 +222,7 @@ public struct GestureRecognizer: Sendable {
             tipTapPeak = nil
             lastSingleFingerAnchor = nil
             lastTwoFingerAnchor = nil
+            remainingFinger = nil
             tipTapPeakInvalid = false
             tipTapAwaitingContact = false
             tipTapContactIDs = []
@@ -244,6 +247,7 @@ public struct GestureRecognizer: Sendable {
             return result
         }
 
+        regripRemainingFinger(in: frame)
         if start == nil {
             start = frame
             tipTapAwaitingContact = !frame.isFullyInContact
@@ -410,6 +414,30 @@ public struct GestureRecognizer: Sendable {
         return result
     }
 
+    // TipTap にならなかった2本の接触から1本が残り、そこへ指が足されたら、残った指を固定指として数え直す。
+    // 1本になった時点では start を変えない。離指やロングタッチの判定を変えず、跳ね返りも除くため。
+    private mutating func regripRemainingFinger(in frame: TouchFrame) {
+        guard frame.device == .trackpad, !pressRecognized, start?.touches.count == 2,
+              isTipTapEnabled(.tipTapLeft) || isTipTapEnabled(.tipTapRight) else {
+            remainingFinger = nil
+            return
+        }
+        if frame.touches.count == 1, frame.isFullyInContact {
+            remainingFinger = (remainingFinger?.since ?? frame.time, frame)
+            return
+        }
+        if frame.touches.count == 2, let remaining = remainingFinger,
+           frame.time - remaining.since >= Self.tipTapRegripInterval {
+            start = remaining.frame
+            lastSingleFingerAnchor = remaining.frame
+            lastTwoFingerAnchor = nil
+            tipTapPeak = nil
+            tipTapPeakInvalid = false
+            tipTapAwaitingContact = false
+        }
+        remainingFinger = nil
+    }
+
     private mutating func beginTipTapPeak(_ frame: TouchFrame) {
         tipTapPeak = frame
         // 着地途中の非接触サンプルでは確定せず、全指が触れたフレームから数え直す。
@@ -542,15 +570,11 @@ public struct GestureRecognizer: Sendable {
         guard frame.touches.count == 2,
             isTwoFingerPressure(gesture),
             let enabled = configuration.enabledGestures,
-            configuration.enabledTipTapGestures?.contains(where: { isTwoFingerTipTap($0) }) == true
+            configuration.enabledTipTapGestures?.isEmpty != true
         else { return false }
         return
             !(enabled.contains(gesture)
             || (gesture == .twoFingerClickBothFingersSame && enabled.contains(.twoFingerClick)))
-    }
-
-    private func isTwoFingerTipTap(_ gesture: GestureKind) -> Bool {
-        gesture == .tipTapLeftTwoFinger || gesture == .tipTapRightTwoFinger || gesture == .tipTapMiddle
     }
 
     private func isTwoFingerPressure(_ gesture: GestureKind) -> Bool {
