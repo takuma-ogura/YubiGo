@@ -42,7 +42,7 @@ import Testing
         func click(_ type: CGEventType, _ time: Double, x: CGFloat = 0) throws -> Bool {
             let event = try #require(CGEvent(mouseEventSource: nil, mouseType: type,
                                             mouseCursorPosition: CGPoint(x: x, y: 0), mouseButton: .left))
-            event.timestamp = UInt64(time * 1e9)
+            event.timestamp = CGEvent.timestamp(forSeconds: time)
             event.setIntegerValueField(.mouseEventSubtype, value: 3)
             return service.filterClick(event) { replayed.append($0.type) }
         }
@@ -101,7 +101,7 @@ import Testing
         var replayed: [CGEventType] = []
         func click(_ type: CGEventType, _ time: Double) throws -> Bool {
             let event = try #require(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: .zero, mouseButton: .left))
-            event.timestamp = UInt64(time * 1e9)
+            event.timestamp = CGEvent.timestamp(forSeconds: time)
             event.setIntegerValueField(.mouseEventSubtype, value: 3)
             return service.filterClick(event) { replayed.append($0.type) }
         }
@@ -819,6 +819,30 @@ import Testing
         let fallback = UnsafeMutableRawPointer(bitPattern: 0x2)!
 
         #expect(MultitouchGestureService.selectedDevices(listed: [], fallback: fallback) == [fallback])
+    }
+
+    @Test func multitouchClockPreservesFrameCadenceAndResyncsAfterSleep() {
+        var clock = MultitouchClock()
+        let first = clock.align(hardwareTime: 910_000.000, uptime: 857_000.000)
+        // 小さなスレッド遅延があってもハードウェアの 8ms 間隔をそのまま保つ
+        let second = clock.align(hardwareTime: 910_000.008, uptime: 857_000.014)
+        #expect(abs(first - 857_000.000) < 0.0001)
+        #expect(abs((second - first) - 0.008) < 0.0001)
+
+        // スリープ復帰などでハードウェア時計が大きく先行したら systemUptime へ再同期する
+        let afterSleep = clock.align(hardwareTime: 913_600.000, uptime: 857_001.000)
+        #expect(abs(afterSleep - 857_001.000) < 0.0001)
+    }
+
+    @Test func cgEventSecondsConvertsMachAbsoluteTicksToUptimeSeconds() throws {
+        let event = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
+                                         mouseCursorPosition: .zero, mouseButton: .left))
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        event.timestamp = mach_absolute_time()
+        #expect(abs(event.seconds - nowUptime) < 0.05)
+
+        event.timestamp = CGEvent.timestamp(forSeconds: 123.456)
+        #expect(abs(event.seconds - 123.456) < 0.0001)
     }
 
 }

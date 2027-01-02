@@ -1583,8 +1583,19 @@ private extension GestureProfile {
     }
 }
 
+private let machTimestampToSeconds: Double = {
+    var info = mach_timebase_info_data_t()
+    mach_timebase_info(&info)
+    guard info.denom != 0 else { return 1e-9 }
+    return Double(info.numer) / Double(info.denom) / 1_000_000_000
+}()
+
 extension CGEvent {
     var seconds: TimeInterval {
-        TimeInterval(timestamp) / 1_000_000_000
+        TimeInterval(timestamp) * machTimestampToSeconds
+    }
+
+    static func timestamp(forSeconds seconds: TimeInterval) -> CGEventTimestamp {
+        CGEventTimestamp((seconds / machTimestampToSeconds).rounded())
     }
 }

@@ -1,5 +1,6 @@
 import Cocoa
 import Darwin
+import os
 
 private struct MTPoint { var x: Float; var y: Float }
 private struct MTVector { var position: MTPoint; var velocity: MTPoint }
@@ -347,7 +348,7 @@ struct MultitouchDeviceClassifier {
         }
         if type == .leftMouseDown, !discardingSession, !trackpadButtonPressed,
            let candidate = recognizer.tipTapCandidate,
-           (0...GestureRecognizer.maximumTapDuration).contains(event.seconds - candidate.time),
+           (-Self.clickWindow...GestureRecognizer.maximumTapDuration).contains(event.seconds - candidate.time),
            let rule = currentGestureProfile.matchingRule(for: candidate.gesture,
                frontmostBundleID: sessionBundleID, activeModifiers: ModifierKey.active, device: .trackpad),
            case .keyboardShortcut = rule.action, let down = event.copy() {
@@ -772,10 +773,33 @@ private let multitouchCallback: MTCallback = { device, touches, count, timestamp
                           y: Double($0.normalizedVector.position.y) * size.height)
         })
     }
-    let frame = TouchFrame(time: timestamp, device: deviceKind, touches: points)
     let deviceID = device.map { UInt(bitPattern: $0) }
+    let alignedTime = multitouchClocks.withLock { clocks in
+        clocks[deviceID ?? 0, default: MultitouchClock()].align(
+            hardwareTime: timestamp,
+            uptime: ProcessInfo.processInfo.systemUptime)
+    }
+    let frame = TouchFrame(time: alignedTime, device: deviceKind, touches: points)
     Task { @MainActor in service.handle(frame: frame, deviceID: deviceID) }
 }
+
+/// MultitouchSupport のハードウェア時刻を systemUptime（CGEvent.seconds と同じ時計）へ揃える。
+/// 連続フレーム間のハードウェア間隔を保ちつつ、スリープ復帰などで大きくずれたときだけ再同期する。
+struct MultitouchClock: Sendable {
+    private var offset: TimeInterval?
+    private static let resyncThreshold: TimeInterval = 0.05
+
+    mutating func align(hardwareTime: Double, uptime: TimeInterval) -> TimeInterval {
+        if let offset, abs((hardwareTime + offset) - uptime) <= Self.resyncThreshold {
+            return hardwareTime + offset
+        }
+        let nextOffset = uptime - hardwareTime
+        offset = nextOffset
+        return hardwareTime + nextOffset
+    }
+}
+
+private let multitouchClocks = OSAllocatedUnfairLock(initialState: [UInt: MultitouchClock]())
 
 private func shouldLogFrame(count: Int32) -> Bool {
     if verboseInputLogging {
